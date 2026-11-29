@@ -131,6 +131,13 @@ public final class Parts {
         if (row.turnover != null) lines.add("Turnover\t" + row.floor() + Fmt.moneyExact(row.turnover));
         if (row.volume != null) lines.add("Volume\t" + row.floor() + Fmt.countExact(row.volume));
         if (row.trades != null) lines.add("Trades\t" + row.floor() + Fmt.countExact(row.trades));
+        if (row.hours != null && row.volume != null) {
+            lines.add("Items per hour\t" + row.floor() + Fmt.perHour(row.volume, row.hours));
+            lines.add("Sales per hour\t" + row.floor() + Fmt.perHour(row.trades, row.hours));
+        }
+        if (row.hours != null && row.orderVolume != null && row.orderVolume > 0) {
+            lines.add("Into orders per hour\t" + Fmt.perHour(row.orderVolume, row.hours));
+        }
         if (row.variant() && row.coverage != null) {
             lines.add("Kind known for " + Fmt.share(row.coverage) + " of sales, so these are minimums");
         }

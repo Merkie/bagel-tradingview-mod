@@ -60,6 +60,16 @@ public final class Fmt {
         return value == null ? "-" : count(value.doubleValue());
     }
 
+    /** How many per hour: 0.04, 3.25, 27.4 or 1,280; a dash when the count or the time it covers is unknown. */
+    public static String perHour(Double count, Double hours) {
+        if (count == null || hours == null || hours <= 0) return "-";
+        double rate = count / hours;
+        if (rate == 0) return "0";
+        if (rate < 0.01) return "<0.01";
+        if (rate < 100) return String.format(Locale.US, rate < 10 ? "%.2f" : "%.1f", rate);
+        return count(Math.rint(rate));
+    }
+
     public static String countExact(double value) {
         boolean whole = Math.abs(value - Math.rint(value)) < 0.005;
         return String.format(Locale.US, whole ? "%,.0f" : "%,.2f", value);
