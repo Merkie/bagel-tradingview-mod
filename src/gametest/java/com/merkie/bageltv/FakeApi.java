@@ -338,6 +338,7 @@ public final class FakeApi implements ClientModInitializer {
         row.addProperty("orderVolume", Math.round(orderTurnover / Math.max(orderVwap, 0.01)));
         row.addProperty("orderFills", 20 + random.nextInt(200));
         row.addProperty("orderLastAt", now() - 60 - random.nextInt(600));
+        row.addProperty("hours", 24);
         double worth = number(row, "worth", 0);
         row.addProperty("sellScore", round(Math.max(0, vwap - worth) * volume / 24 * number(row, "sellThrough", 0.5)));
     }
@@ -381,7 +382,7 @@ public final class FakeApi implements ClientModInitializer {
         if (!dense) {
             if (key.equals("diamond")) return fixture("item_diamond");
             JsonObject windows = new JsonObject();
-            for (String window : List.of("1h", "6h", "24h", "7d", "30d")) windows.add(window, windowStats(row, 1));
+            for (String window : List.of("1h", "6h", "24h", "7d", "30d")) windows.add(window, windowStats(row, 1, 24));
             row.add("windows", windows);
             row.add("variants", new JsonArray());
             return row;
@@ -389,18 +390,23 @@ public final class FakeApi implements ClientModInitializer {
         JsonObject windows = new JsonObject();
         double[] scale = {0.05, 0.28, 1, 6.4, 25};
         String[] names = {"1h", "6h", "24h", "7d", "30d"};
-        for (int i = 0; i < names.length; i++) windows.add(names[i], windowStats(row, scale[i]));
+        for (int i = 0; i < names.length; i++) {
+            windows.add(names[i], windowStats(row, scale[i], windowSeconds(names[i]) / 3600));
+        }
         row.add("windows", windows);
         row.addProperty("firstTrade", now() - 45L * 86400);
         row.add("variants", new JsonArray());
         return row;
     }
 
-    private static JsonObject windowStats(JsonObject row, double scale) {
+    private static JsonObject windowStats(JsonObject row, double scale, double hours) {
         Random random = new Random(row.get("item").getAsString().hashCode() + (long) (scale * 1000));
         JsonObject stats = new JsonObject();
         double vwap = number(row, "vwap", 1000) * (1 + (scale == 1 ? 0 : random.nextGaussian() * 0.03));
         stats.addProperty("complete", mode == Mode.DENSE);
+        stats.addProperty("hours", hours);
+        stats.addProperty("orderVolume", Math.round(number(row, "orderVolume", 0) * scale));
+        stats.addProperty("orderFills", Math.round(number(row, "orderFills", 0) * scale));
         stats.addProperty("trades", Math.max(1, Math.round(number(row, "trades", 1) * scale)));
         stats.addProperty("volume", Math.max(1, Math.round(number(row, "volume", 1) * scale)));
         stats.addProperty("turnover", Math.round(number(row, "turnover", 1) * scale));

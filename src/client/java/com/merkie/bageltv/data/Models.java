@@ -11,6 +11,8 @@ public final class Models {
         public String item, base, name, category;
         public Double worth, shopBuy, last, vwap, median, low, high, change;
         public Double trades, volume, turnover, outliers;
+        /** How long the window's counts cover, in hours: the window, or the recorded history when shorter. */
+        public Double hours;
         public Double listed, sold, sellThrough, medianTimeToSell, timedSales;
         public Double bestBid, openOrders, bidUnits, bidValue, orderVolume, orderTurnover;
         /** What deliveries into buy orders were paid per item in the window, how many, and when the last was. */
@@ -61,6 +63,8 @@ public final class Models {
 
     public static final class WindowStats {
         public Double trades, volume, turnover, vwap, median, low, high, change, sellThrough, medianTimeToSell;
+        /** How long the counts cover, in hours, and what was delivered into buy orders in that time. */
+        public Double hours, orderVolume, orderFills;
         /** False when our history is shorter than the window, so the numbers cover only what we have. */
         public Boolean complete;
     }
