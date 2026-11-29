@@ -27,8 +27,8 @@ import java.util.List;
  */
 public final class ItemView extends View {
     private static final String[] TFS = {"5m", "15m", "1h", "4h", "1d"};
-    private static final String[] STAT_ROWS = {"Trades", "Volume", "Turnover", "VWAP", "Median", "Low", "High",
-            "Change", "Sold", "Sells in"};
+    private static final String[] STAT_ROWS = {"Trades", "Volume", "Turnover", "Items/hr", "Sales/hr", "Orders/hr",
+            "VWAP", "Median", "Low", "High", "Change", "Sold", "Sells in"};
 
     private final String key;
     private final Chart chart;
@@ -547,7 +547,7 @@ public final class ItemView extends View {
         for (int r = 0; r < STAT_ROWS.length; r++) {
             int ry = top + 12 + r * 10;
             // A variant's counts are minimums; the mark goes on the row's name, where it fits.
-            ui.text(STAT_ROWS[r] + (r < 3 && !floor.isEmpty() ? " " + floor : ""), x + 5, ry + 1, Theme.MUTED);
+            ui.text(STAT_ROWS[r] + (r < 5 && !floor.isEmpty() ? " " + floor : ""), x + 5, ry + 1, Theme.MUTED);
             for (int c = 0; c < heads.size(); c++) {
                 Models.WindowStats stats = columns.get(c);
                 int cr = right - (heads.size() - 1 - c) * col;
@@ -558,23 +558,38 @@ public final class ItemView extends View {
                         case 0 -> text = brief(stats.trades);
                         case 1 -> text = brief(stats.volume);
                         case 2 -> text = Fmt.money(stats.turnover);
-                        case 3 -> text = Fmt.money(stats.vwap);
-                        case 4 -> text = Fmt.money(stats.median);
-                        case 5 -> text = Fmt.money(stats.low);
-                        case 6 -> text = Fmt.money(stats.high);
-                        case 7 -> {
+                        // How often it is bought: a stack of 64 is 64 items and one sale.
+                        case 3 -> text = Fmt.perHour(stats.volume, stats.hours);
+                        case 4 -> text = Fmt.perHour(stats.trades, stats.hours);
+                        case 5 -> text = Fmt.perHour(stats.orderVolume, stats.hours);
+                        case 6 -> text = Fmt.money(stats.vwap);
+                        case 7 -> text = Fmt.money(stats.median);
+                        case 8 -> text = Fmt.money(stats.low);
+                        case 9 -> text = Fmt.money(stats.high);
+                        case 10 -> {
                             // No earlier window to compare with reads as blank, not as no change.
                             text = stats.change == null ? "" : Fmt.pct(stats.change);
                             color = Theme.change(stats.change);
                         }
-                        case 8 -> text = Fmt.share(stats.sellThrough);
+                        case 11 -> text = Fmt.share(stats.sellThrough);
                         default -> text = stats.medianTimeToSell == null ? "-" : shortTime(stats.medianTimeToSell);
                     }
                 }
                 if (text.equals("-")) color = Theme.FAINT;
                 ui.textRight(ui.fit(text, col - 2), cr, ry + 1, color);
+                if (r >= 3 && r <= 5 && !text.equals("-") && ui.hover(cr - col + 2, ry, col, 10)) rateTip(ui, r, stats);
             }
         }
+    }
+
+    /** The count behind a rate, the time it covers, and the same rate per day. */
+    private static void rateTip(Ui ui, int row, Models.WindowStats stats) {
+        Double count = row == 3 ? stats.volume : row == 4 ? stats.trades : stats.orderVolume;
+        String title = row == 3 ? "Items bought on the AH" : row == 4 ? "AH sales" : "Items delivered into buy orders";
+        ui.tip(title, (row == 4 ? "Sales\t" : "Items\t") + Fmt.countExact(count),
+                "Over\t" + Fmt.span(stats.hours * 3600), "Per hour\t" + Fmt.perHour(count, stats.hours),
+                "Per day\t" + Fmt.perHour(count, stats.hours / 24),
+                row == 5 && stats.orderFills != null ? "Deliveries\t" + Fmt.countExact(stats.orderFills) : null);
     }
 
     /** A count short enough for a narrow column: 4,773 or 30.5K. */
