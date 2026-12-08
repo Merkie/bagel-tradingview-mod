@@ -215,6 +215,7 @@ public final class PlayerView extends View {
     private void tiles(Ui ui, Models.Player player, int x, int y, int w) {
         Double rank = null;
         if (player.stats != null) for (Models.Stat stat : player.stats) if ("money".equals(stat.key)) rank = stat.rank;
+        Double perDay = player.net == null ? null : player.net.perDay;
         for (int i = 0; i < 4; i++) {
             int tx = x + i * (w + Parts.GAP) / 4;
             int tw = x + (i + 1) * (w + Parts.GAP) / 4 - Parts.GAP - tx;
@@ -227,12 +228,12 @@ public final class PlayerView extends View {
                 case 2 -> Parts.tile(ui, tx, y, tw, "True balance", Fmt.money(player.trueBalance), null, 0,
                         "Balance plus the money locked in buy orders",
                         "Exact\t" + Fmt.moneyExact(player.trueBalance));
-                default -> Parts.tile(ui, tx, y, tw, "Order spend 7d", player.orderSpend == null ? "-"
-                                : Fmt.money(player.orderSpend.paid), player.orderSpend == null
-                                || player.orderSpend.units == null ? null : Fmt.count(player.orderSpend.units),
-                        Theme.MUTED, "Paid out by their buy orders in the last 7 days",
-                        "Paid\t" + (player.orderSpend == null ? "-" : Fmt.moneyExact(player.orderSpend.paid)),
-                        "Items received\t" + (player.orderSpend == null ? "-" : Fmt.count(player.orderSpend.units)));
+                // What their buy orders paid out in the week is the total on the Order payouts tab.
+                default -> Parts.tile(ui, tx, y, tw, "Makes a day", perDay == null ? "-"
+                                : (perDay > 0 ? "+" : "") + Fmt.money(perDay), "7d avg", Theme.MUTED,
+                        "Change in true balance over the last 7 days, per day",
+                        "Per day\t" + (perDay == null ? "-" : Fmt.moneyExact(perDay)),
+                        "Over 7 days\t" + (perDay == null ? "-" : Fmt.moneyExact(player.net.change)));
             }
         }
     }

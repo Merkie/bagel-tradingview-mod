@@ -24,6 +24,11 @@ public final class BagelTV implements ClientModInitializer {
         return config;
     }
 
+    /** The timezone every time is shown in: the player's. The website has its own way to find it. */
+    public static java.time.ZoneId zone() {
+        return java.time.ZoneId.systemDefault();
+    }
+
     /**
      * Opens the terminal on its hotkey, in game or on the title screen, never over chat or another screen. The
      * terminal closes itself on the same key.

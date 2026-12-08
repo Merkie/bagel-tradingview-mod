@@ -116,8 +116,8 @@ public final class MarketView extends View {
                         row -> Fmt.pct(row.change), row -> Theme.change(row.change));
                 case 4 -> list(ui, lx, ly, lw, listH, "Sells fastest" + span, enough(lists.fastest), "Not enough sales yet",
                         row -> Fmt.duration(row.medianTimeToSell), row -> Theme.TEXT);
-                case 5 -> list(ui, lx, ly, lw, listH, "Best to sell" + span, enough(lists.sell), "Not enough sales yet",
-                        row -> row.sellScore == null ? "-" : Fmt.money(row.sellScore) + "/h", row -> Theme.UP);
+                case 5 -> list(ui, lx, ly, lw, listH, "Best to craft" + span, enough(lists.craft), "Not enough sales yet",
+                        row -> row.craftScore == null ? "-" : Fmt.money(row.craftScore) + "/h", row -> Theme.UP);
                 case 6 -> list(ui, lx, ly, lw, listH, "Most wanted", lists.wanted, "No open buy orders",
                         row -> Fmt.money(row.bidValue), row -> Theme.TEXT);
                 default -> opportunities(ui, lx, ly, lw, listH, data.opportunities);
