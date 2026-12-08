@@ -1,6 +1,7 @@
 package com.merkie.bageltv;
 
 import java.time.Instant;
+import java.time.LocalDate;
 import java.time.ZoneId;
 import java.time.ZonedDateTime;
 import java.time.format.DateTimeFormatter;
@@ -8,13 +9,14 @@ import java.util.Locale;
 
 /** Number and time formatting. Money arrives in cents; times in Unix seconds and show in the local timezone. */
 public final class Fmt {
-    public static final ZoneId ZONE = ZoneId.systemDefault();
+    public static final ZoneId ZONE = BagelTV.zone();
     private static final DateTimeFormatter HM = DateTimeFormatter.ofPattern("HH:mm", Locale.US);
     private static final DateTimeFormatter HMS = DateTimeFormatter.ofPattern("HH:mm:ss", Locale.US);
     private static final DateTimeFormatter DAY = DateTimeFormatter.ofPattern("MMM d", Locale.US);
     private static final DateTimeFormatter DAY_YEAR = DateTimeFormatter.ofPattern("MMM d, yyyy", Locale.US);
     private static final DateTimeFormatter DAY_HM = DateTimeFormatter.ofPattern("MMM d HH:mm", Locale.US);
     private static final DateTimeFormatter MONTH = DateTimeFormatter.ofPattern("MMM", Locale.US);
+    private static final DateTimeFormatter MONTH_NAME = DateTimeFormatter.ofPattern("MMMM", Locale.US);
     private static final String[] UNITS = {"", "K", "M", "B", "T", "Q"};
 
     private Fmt() {}
@@ -170,4 +172,6 @@ public final class Fmt {
     public static String dayYear(long seconds) { return DAY_YEAR.format(at(seconds)); }
     public static String dayClock(long seconds) { return DAY_HM.format(at(seconds)); }
     public static String month(long seconds) { return MONTH.format(at(seconds)); }
+    public static LocalDate date(long seconds) { return at(seconds).toLocalDate(); }
+    public static String monthName(LocalDate date) { return MONTH_NAME.format(date); }
 }

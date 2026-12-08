@@ -410,6 +410,8 @@ public final class TerminalScreen extends Screen implements Ui.Nav {
         int searchW = Math.clamp(w / 4, 110, 190);
         int searchX = right - 5 - searchW;
         ui.field(search, searchX, y + 2, searchW, Icon.SEARCH);
+        // The item names are asked for as soon as the box has the cursor, so the first letters already find items.
+        if (ui.focus == search) Api.get(ITEM_NAMES, Models.ItemList.class);
         dropX = searchX;
         searchAt = searchX;
         dropY = y + TITLE;
@@ -535,6 +537,30 @@ public final class TerminalScreen extends Screen implements Ui.Nav {
         return text.toLowerCase().replaceAll("[^a-z0-9]+", " ").trim();
     }
 
+    /** Every item with a page, most traded first. Items are matched here, so they show without waiting on anything. */
+    private static final String ITEM_NAMES = "/v1/items/names";
+    private String matchedFor;
+    private Models.ItemList matchedIn;
+    private final List<Found> matched = new ArrayList<>();
+
+    /** The six items that match best, the most traded first among equals. Kept until the words or the names change. */
+    private List<Found> items(String q, Models.ItemList names) {
+        if (q.equals(matchedFor) && names == matchedIn) return matched;
+        matchedFor = q;
+        matchedIn = names;
+        matched.clear();
+        if (names == null || names.items == null) return matched;
+        String key = q.toLowerCase().replace(' ', '_'), words = plain(q);
+        for (Models.ItemRow row : names.items) {
+            if (!row.item.contains(key) && !plain(row.label()).contains(words)) continue;
+            int match = Math.min(match(row.item, q), match(row.label(), q));
+            matched.add(new Found(Route.item(row.item), row.label(), match == 0 ? 0 : match + 1));
+        }
+        matched.sort(java.util.Comparator.comparingInt(Found::rank));
+        if (matched.size() > 6) matched.subList(6, matched.size()).clear();
+        return matched;
+    }
+
     /**
      * Up to six items and five players, the best match first: a whole name, then a player on the server with you
      * whose name starts with what was typed, then names that start with it (items before players), then items
@@ -542,16 +568,7 @@ public final class TerminalScreen extends Screen implements Ui.Nav {
      * before Flint and Steel.
      */
     private List<Found> found(String q, Models.ItemList items, Models.PlayerSearch players) {
-        List<Found> found = new ArrayList<>();
-        if (items != null && items.items != null) {
-            for (Models.ItemRow row : items.items) {
-                int match = Math.min(match(row.item, q), match(row.label(), q));
-                found.add(new Found(Route.item(row.item), row.label(), match == 0 ? 0 : match + 1));
-            }
-            // The API lists the most traded first, which stays the order among equal matches.
-            found.sort(java.util.Comparator.comparingInt(Found::rank));
-            if (found.size() > 6) found.subList(6, found.size()).clear();
-        }
+        List<Found> found = new ArrayList<>(items(q, items));
         int itemCount = found.size();
         var connection = minecraft.getConnection();
         if (connection != null) {
@@ -578,8 +595,7 @@ public final class TerminalScreen extends Screen implements Ui.Nav {
 
     private void dropdown() {
         String q = search.text.trim();
-        Api.Query<Models.ItemList> items = Api.get("/v1/items?window=30d&sort=turnover&limit=30&q="
-                + Api.encode(q.toLowerCase().replace(' ', '_')), Models.ItemList.class);
+        Api.Query<Models.ItemList> items = Api.get(ITEM_NAMES, Models.ItemList.class);
         Api.Query<Models.PlayerSearch> players = Api.get("/v1/players/search?q=" + Api.encode(q),
                 Models.PlayerSearch.class);
         results.clear();
@@ -590,9 +606,10 @@ public final class TerminalScreen extends Screen implements Ui.Nav {
         }
         boolean waiting = items.data == null && items.error == null || players.data == null && players.error == null;
         boolean failed = items.data == null && players.data == null && items.error != null;
-        // Any name can be looked up, known or not.
+        // Any name can be looked up, known or not, and an item of the same name does not stand in for the player.
         boolean lookup = q.length() >= 3 && q.matches("[A-Za-z0-9_.]{3,17}")
-                && names.stream().noneMatch(name -> name.equalsIgnoreCase(q));
+                && results.stream().noneMatch(result -> result.kind() == Route.Kind.PLAYER
+                        && result.arg().equalsIgnoreCase(q));
         int rows = results.size() + (lookup ? 1 : 0);
         dropH = Math.max(1, rows) * 18 + 2;
         int x = dropX, y = dropY, w = dropW;
