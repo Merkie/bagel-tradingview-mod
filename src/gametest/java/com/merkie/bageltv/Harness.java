@@ -28,6 +28,9 @@ final class Harness {
 
     /** Runs a test in a new world with default settings, no drawings and the busy fake market. */
     static void run(ClientGameTestContext context, String name, FailableConsumer<Harness, Exception> test) {
+        // BAGELTV_ONLY=SearchGameTest,BillfordGameTest runs just those.
+        String only = System.getenv("BAGELTV_ONLY");
+        if (only != null && !java.util.List.of(only.split(",")).contains(name)) return;
         FakeApi.mode = FakeApi.Mode.DENSE;
         FakeApi.delay = 0;
         FakeApi.clearRequests();

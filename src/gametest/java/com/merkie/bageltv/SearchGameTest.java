@@ -23,9 +23,9 @@ public final class SearchGameTest implements FabricClientGameTest {
             harness.settle();
             harness.move(search[0] + 20, search[1] + 34);
             harness.shot("search-items");
-            require(FakeApi.requests().stream().anyMatch(r -> r.path().contains("/v1/items?window=30d")
-                    && r.path().contains("q=di")) && FakeApi.requests().stream()
-                    .anyMatch(r -> r.path().equals("/v1/players/search?q=di")), "Search asks for items and players");
+            require(FakeApi.requests().stream().anyMatch(r -> r.path().equals("/v1/items/names"))
+                    && FakeApi.requests().stream().anyMatch(r -> r.path().equals("/v1/players/search?q=di")),
+                    "Search asks for the item names and for players");
             harness.key(InputConstants.KEY_RETURN);
             harness.settle();
             Route first = TerminalScreen.route();

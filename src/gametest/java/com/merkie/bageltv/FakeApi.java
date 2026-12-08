@@ -170,6 +170,7 @@ public final class FakeApi implements ClientModInitializer {
         if (path.equals("/v1/orders/owners")) return owners(query, dense);
         if (path.equals("/v1/economy")) return dense ? denseEconomy() : fixture("economy");
         if (path.equals("/v1/items")) return items(query, dense);
+        if (path.equals("/v1/items/names")) return items(Map.of("limit", "5000"), dense);
         if (path.equals("/v1/orders")) return orders(query, dense);
         if (path.equals("/v1/orders/fills")) return fixture("fills");
         if (path.equals("/v1/billford")) return billford(dense);
@@ -341,6 +342,9 @@ public final class FakeApi implements ClientModInitializer {
         row.addProperty("hours", 24);
         double worth = number(row, "worth", 0);
         row.addProperty("sellScore", round(Math.max(0, vwap - worth) * volume / 24 * number(row, "sellThrough", 0.5)));
+        // Made from ingredients that cost two fifths of what it sells for
+        row.addProperty("craftCost", round(vwap * 0.4));
+        row.addProperty("craftScore", round(vwap * 0.6 * volume / 24 * number(row, "sellThrough", 0.5)));
     }
 
     private static JsonObject itemRow(String key, boolean dense) {
@@ -640,6 +644,7 @@ public final class FakeApi implements ClientModInitializer {
         lists.add("losers", top(rows, "change", false, 10));
         lists.add("fastest", top(rows, "medianTimeToSell", false, 10));
         lists.add("sell", top(rows, "sellScore", true, 10));
+        lists.add("craft", top(rows, "craftScore", true, 10));
         lists.add("wanted", top(rows, "bidValue", true, 10));
         return overview;
     }
@@ -887,64 +892,97 @@ public final class FakeApi implements ClientModInitializer {
         "75 tripwire_hook[named=common_key] - - > 1 tripwire_hook[named=gold_key] - -",
     };
 
-    /** In the busy market, three weeks of trades of 12 to 24 hours each; otherwise the one he offers now. */
+    /** His loop: a day of it trades BILLFORD[n]; on its sixth day (-1) he trades something the bot cannot read. */
+    private static final int[] LOOP = {0, 1, 2, 3, 4, -1, 5, 6, 7, 8};
+    /** A day, counted back from today, when the bot was down. */
+    private static final int MISSED = 12;
+
+    /**
+     * In the busy market, a month of his days: a trade a day, each read two minutes after the change, in a ten-day
+     * loop, with the trades still to come. A day the bot did not read leaves the trade before it in the records for two
+     * days, read up to the end of the second. Otherwise only the trade he offers now.
+     */
     private static JsonObject billford(boolean dense) {
         Random random = new Random(11);
+        long day = 86400, changesAt = now() + 2 * 3600 + 14 * 60, start = changesAt - day, to = 0;
         JsonArray trades = new JsonArray();
-        long from = now() - 2 * 3600 - 300, to = 0;
-        for (int i = 0; i < (dense ? 30 : 1); i++) {
-            JsonObject trade = new JsonObject();
-            trade.addProperty("id", 30 - i);
+        for (int i = 0; i < (dense ? 32 : 1); i++) {
+            int n = LOOP[i % LOOP.length];
+            if (n < 0 || i == MISSED) continue;
+            long from = start - i * day + 120;
+            // Prices drift from one lap to the next.
+            JsonObject trade = billfordTrade(BILLFORD[n], i < LOOP.length ? null : random);
+            trade.addProperty("id", 40 - i);
             trade.addProperty("from", from);
             if (i > 0) trade.addProperty("to", to);
             trade.addProperty("lastSeen", i > 0 ? to - 200 : now() - 140);
-            String[] sides = BILLFORD[i % BILLFORD.length].split(" > ");
-            String[] names = {"give", "get"};
-            double[][] totals = new double[2][2];
-            for (int s = 0; s < 2; s++) {
-                JsonArray items = new JsonArray();
-                for (String spec : sides[s].split(" \\+ ")) {
-                    String[] part = spec.split(" ");
-                    JsonObject item = new JsonObject();
-                    String base = part[1].split("\\[")[0];
-                    item.addProperty("item", part[1]);
-                    item.addProperty("base", base);
-                    boolean key = part[1].endsWith("_key]");
-                    item.addProperty("key", key);
-                    item.addProperty("name", part[1].equals(base) ? title(base) : key
-                            ? title(part[1].substring(part[1].indexOf('=') + 1, part[1].length() - 1))
-                            : "Enchanted Book (Mending 1)");
-                    double qty = Double.parseDouble(part[0]);
-                    item.addProperty("qty", qty);
-                    for (int p = 0; p < 2; p++) {
-                        if (part[2 + p].equals("-")) totals[s][p] = Double.NaN;
-                        else {
-                            // Prices drift from one sighting of a pair to the next.
-                            double price = round(Double.parseDouble(part[2 + p]) * (p == 0 || i < 8 ? 1
-                                    : 0.6 + random.nextDouble()));
-                            item.addProperty(p == 0 ? "worth" : "ah", price);
-                            totals[s][p] += price * qty;
-                        }
-                    }
-                    items.add(item);
-                }
-                trade.add(names[s], items);
-            }
-            for (int p = 0; p < 2; p++) {
-                String kind = p == 0 ? "Worth" : "Ah";
-                if (Double.isNaN(totals[0][p]) || Double.isNaN(totals[1][p])) continue;
-                trade.addProperty("give" + kind, totals[0][p]);
-                trade.addProperty("get" + kind, totals[1][p]);
-                trade.addProperty(p == 0 ? "worthRatio" : "ahRatio", Math.round(totals[1][p] / totals[0][p] * 1000) / 1000.0);
-            }
             trades.add(trade);
             to = from;
-            from -= 12 * 3600 + random.nextInt(12 * 3600);
         }
         JsonObject answer = new JsonObject();
         answer.addProperty("checkedAt", now() - 140);
+        answer.addProperty("changesAt", changesAt);
+        if (dense) {
+            JsonArray upcoming = new JsonArray();
+            for (int ahead = 1; ahead <= LOOP.length; ahead++) {
+                int n = LOOP[(LOOP.length - ahead % LOOP.length) % LOOP.length];
+                JsonObject trade = n < 0 ? new JsonObject() : billfordTrade(BILLFORD[n], null);
+                if (n < 0) {
+                    trade.add("give", new JsonArray());
+                    trade.add("get", new JsonArray());
+                }
+                trade.addProperty("from", start + ahead * day);
+                upcoming.add(trade);
+            }
+            answer.addProperty("period", LOOP.length);
+            answer.add("upcoming", upcoming);
+        }
         answer.add("trades", trades);
         return answer;
+    }
+
+    /** A trade from its spec, priced as written, or with auction prices moved at random. */
+    private static JsonObject billfordTrade(String spec, Random drift) {
+        JsonObject trade = new JsonObject();
+        String[] sides = spec.split(" > ");
+        String[] names = {"give", "get"};
+        double[][] totals = new double[2][2];
+        for (int s = 0; s < 2; s++) {
+            JsonArray items = new JsonArray();
+            for (String part : sides[s].split(" \\+ ")) {
+                String[] word = part.split(" ");
+                JsonObject item = new JsonObject();
+                String base = word[1].split("\\[")[0];
+                item.addProperty("item", word[1]);
+                item.addProperty("base", base);
+                boolean key = word[1].endsWith("_key]");
+                item.addProperty("key", key);
+                item.addProperty("name", word[1].equals(base) ? title(base) : key
+                        ? title(word[1].substring(word[1].indexOf('=') + 1, word[1].length() - 1))
+                        : "Enchanted Book (Mending 1)");
+                double qty = Double.parseDouble(word[0]);
+                item.addProperty("qty", qty);
+                for (int p = 0; p < 2; p++) {
+                    if (word[2 + p].equals("-")) totals[s][p] = Double.NaN;
+                    else {
+                        double price = round(Double.parseDouble(word[2 + p])
+                                * (p == 0 || drift == null ? 1 : 0.6 + drift.nextDouble()));
+                        item.addProperty(p == 0 ? "worth" : "ah", price);
+                        totals[s][p] += price * qty;
+                    }
+                }
+                items.add(item);
+            }
+            trade.add(names[s], items);
+        }
+        for (int p = 0; p < 2; p++) {
+            String kind = p == 0 ? "Worth" : "Ah";
+            if (Double.isNaN(totals[0][p]) || Double.isNaN(totals[1][p])) continue;
+            trade.addProperty("give" + kind, totals[0][p]);
+            trade.addProperty("get" + kind, totals[1][p]);
+            trade.addProperty(p == 0 ? "worthRatio" : "ahRatio", Math.round(totals[1][p] / totals[0][p] * 1000) / 1000.0);
+        }
+        return trade;
     }
 
     private static String title(String key) {
