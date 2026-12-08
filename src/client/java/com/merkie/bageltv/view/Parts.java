@@ -142,6 +142,7 @@ public final class Parts {
             lines.add("Kind known for " + Fmt.share(row.coverage) + " of sales, so these are minimums");
         }
         if (row.sellThrough != null) lines.add("Sell-through\t" + Fmt.share(row.sellThrough));
+        if (row.craftCost != null) lines.add("Costs to make\t" + Fmt.moneyExact(row.craftCost));
         if (row.medianTimeToSell != null) lines.add("Median time to sell\t" + Fmt.duration(row.medianTimeToSell));
         if (row.worth != null) lines.add("Worth (/sell)\t" + Fmt.moneyExact(row.worth));
         if (row.bestAsk != null) lines.add("AH price\t" + Fmt.moneyExact(row.bestAsk));

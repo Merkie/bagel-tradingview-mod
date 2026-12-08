@@ -53,8 +53,10 @@ The screenshots come from the mod's tests, which run against a made-up market.
 - **Players**: the rich list, and one player's balance over time, their orders, what those paid out, and their
   auction activity.
 - **Economy**: money supply, players online, money in buy orders.
-- **Billford**: the trade `/billford` offers now and every trade he has offered since, each rated by what the two
-  sides are worth to `/sell` and by what they sell for on the auction house.
+- **Billford**: the trade `/billford` offers now and a countdown to his next one, over a calendar of his days:
+  every trade he has offered, a ? for a day nobody recorded, and the days ahead once his trades have been seen to
+  come round again, each rated by what the two sides are worth to `/sell` and by what they sell for on the
+  auction house.
 
 Every chart works the same way: wheel to zoom, drag to pan, Shift-drag or right-drag to zoom to a box, drag the
 price axis to stretch it, double click to fit, log scale, maximize, and drawing tools behind the pencil. Drawings

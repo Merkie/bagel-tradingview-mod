@@ -20,6 +20,8 @@ public final class Models {
         /** The auction house's share of the item's money in the window; the rest went through buy orders. */
         public Double ahShare;
         public Double bestAsk, askListings, askUnits, spread, premium, sellScore;
+        /** What one costs to make from its ingredients at the window's prices, and what making and listing it earns an hour. */
+        public Double craftCost, craftScore;
         public Double[] spark;
         /** On a variant and on its bare material: the share of the material's sales whose kind is known. */
         public Double coverage;
@@ -118,7 +120,7 @@ public final class Models {
     }
 
     public static final class Lists {
-        public List<ItemRow> turnover, volume, trades, gainers, losers, fastest, sell, wanted;
+        public List<ItemRow> turnover, volume, trades, gainers, losers, fastest, sell, craft, wanted;
     }
 
     public static final class Candle {
@@ -234,7 +236,13 @@ public final class Models {
     /** Billford's trades, newest first. The first is the one he offers now when its {@code to} is null. */
     public static final class Billford {
         public Long checkedAt;
+        /** When he changes his trade next, counted from the last reading, so it is in the past until the new one is read. */
+        public Long changesAt;
+        /** How many days his trades take to come round again, or null when they have not been seen to. */
+        public Integer period;
         public List<BillfordTrade> trades;
+        /** The trades the loop says come next, soonest first, at today's prices. One with no items was never read. */
+        public List<BillfordTrade> upcoming;
     }
 
     /** One trade: what the player gives and gets, and each side's total at /sell worth and at auction sales. */
@@ -284,7 +292,14 @@ public final class Models {
         public List<OrderRow> orders;
         public Auction auction;
         public OrderSpend orderSpend;
+        public Net net;
         public List<Fill> orderFills;
+    }
+
+    /** How a player's true balance moved over the window, and that per day. Null when it was not known at the start. */
+    public static final class Net {
+        public String window;
+        public Double change, perDay;
     }
 
     /** A delivery into one of a player's buy orders. Bagel does not say who delivered. */
