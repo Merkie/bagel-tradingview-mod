@@ -106,19 +106,19 @@ public final class MarketView extends View {
             int ly = listTop + band * (listH + Parts.GAP);
             ui.reveal(lx, ly, lw, listH);
             switch (i) {
-                case 0 -> list(ui, lx, ly, lw, listH, "Most traded: turnover" + span, known(lists.turnover), "No trades yet",
+                case 0 -> list(ui, lx, ly, lw, listH, "Top AH: $ traded" + span, known(lists.turnover), "No trades yet",
                         row -> Fmt.money(row.turnover), row -> Theme.TEXT);
-                case 1 -> list(ui, lx, ly, lw, listH, "Most traded: volume" + span, known(lists.volume), "No trades yet",
+                case 1 -> list(ui, lx, ly, lw, listH, "Top AH: items" + span, known(lists.volume), "No trades yet",
                         row -> Fmt.count(row.volume), row -> Theme.TEXT);
-                case 2 -> list(ui, lx, ly, lw, listH, "Top gainers", enough(lists.gainers), "Not enough sales yet",
+                case 2 -> list(ui, lx, ly, lw, listH, "Biggest gainers", enough(lists.gainers), "Not enough sales yet",
                         row -> Fmt.pct(row.change), row -> Theme.change(row.change));
-                case 3 -> list(ui, lx, ly, lw, listH, "Top losers", enough(lists.losers), "Not enough sales yet",
+                case 3 -> list(ui, lx, ly, lw, listH, "Biggest losers", enough(lists.losers), "Not enough sales yet",
                         row -> Fmt.pct(row.change), row -> Theme.change(row.change));
                 case 4 -> list(ui, lx, ly, lw, listH, "Sells fastest" + span, enough(lists.fastest), "Not enough sales yet",
                         row -> Fmt.duration(row.medianTimeToSell), row -> Theme.TEXT);
                 case 5 -> list(ui, lx, ly, lw, listH, "Best to craft" + span, enough(lists.craft), "Not enough sales yet",
                         row -> row.craftScore == null ? "-" : Fmt.money(row.craftScore) + "/h", row -> Theme.UP);
-                case 6 -> list(ui, lx, ly, lw, listH, "Most wanted", lists.wanted, "No open buy orders",
+                case 6 -> list(ui, lx, ly, lw, listH, "Most ordered", lists.wanted, "No open buy orders",
                         row -> Fmt.money(row.bidValue), row -> Theme.TEXT);
                 default -> opportunities(ui, lx, ly, lw, listH, data.opportunities);
             }
@@ -143,25 +143,35 @@ public final class MarketView extends View {
         Models.Economy economy = data.economy;
         Models.Index idx = data.index;
         int count = w >= 620 ? 7 : 4;
+        double combined = nz(totals.turnover) + nz(totals.orderTurnover);
         for (int i = 0; i < count; i++) {
             int tx = x + i * (w + Parts.GAP) / count;
             int tw = x + (i + 1) * (w + Parts.GAP) / count - Parts.GAP - tx;
             switch (i) {
-                case 0 -> Parts.tile(ui, tx, y, tw, "Turnover", Fmt.money(totals.turnover),
+                case 0 -> Parts.tile(ui, tx, y, tw, "AH traded", Fmt.money(totals.turnover),
                         totals.turnoverChange == null ? null : Fmt.pct(totals.turnoverChange),
                         Theme.change(totals.turnoverChange), "Money traded on the auction house",
-                        "Turnover\t" + Fmt.moneyExact(totals.turnover),
-                        "Into buy orders\t" + Fmt.moneyExact(totals.orderTurnover),
+                        "AH traded\t" + Fmt.moneyExact(totals.turnover),
+                        "Orders paid\t" + Fmt.moneyExact(totals.orderTurnover),
+                        "Total traded\t" + Fmt.moneyExact(combined),
                         "Items traded\t" + Fmt.count(totals.items));
-                case 1 -> Parts.tile(ui, tx, y, tw, "Volume", Fmt.count(totals.volume), null, 0,
-                        "Items traded on the auction house", "Volume\t" + Fmt.countExact(nz(totals.volume)),
-                        "Into buy orders\t" + Fmt.countExact(nz(totals.orderVolume)));
-                case 2 -> Parts.tile(ui, tx, y, tw, "Trades", Fmt.count(totals.trades), null, 0);
+                case 1 -> Parts.tile(ui, tx, y, tw, "Orders paid", Fmt.money(totals.orderTurnover),
+                        combined > 0 ? Fmt.share(nz(totals.orderTurnover) / combined) : null, Theme.ORDERS,
+                        "Money paid out for deliveries into buy orders",
+                        "Orders paid\t" + Fmt.moneyExact(totals.orderTurnover),
+                        "Items delivered\t" + Fmt.countExact(nz(totals.orderVolume)),
+                        combined > 0 ? "Share of trading\t" + Fmt.share(nz(totals.orderTurnover) / combined) : null);
+                case 2 -> Parts.tile(ui, tx, y, tw, "AH sales", Fmt.count(totals.trades),
+                        totals.volume == null ? null : Fmt.count(totals.volume), Theme.MUTED,
+                        "Auction house sales and items bought",
+                        "Sales\t" + Fmt.countExact(nz(totals.trades)),
+                        "Items sold (AH)\t" + Fmt.countExact(nz(totals.volume)),
+                        "Items delivered (orders)\t" + Fmt.countExact(nz(totals.orderVolume)));
                 case 3 -> Parts.tile(ui, tx, y, tw, "Market index", idx == null || idx.value == null ? "-"
                                 : ValueFormat.INDEX.format(idx.value), idx == null || idx.change == null ? null
                                 : Fmt.pct(idx.change),
                         Theme.change(idx == null ? null : idx.change),
-                        "Turnover-weighted price index of every item", "Base\t1,000");
+                        "Weighted average price of BagelSMP items", "Base (Nov 10)\t1,000");
                 case 4 -> Parts.tile(ui, tx, y, tw, "Money supply", Fmt.money(economy.totalMoney),
                         economy.totalMoneyChange == null ? null : Fmt.pct(economy.totalMoneyChange),
                         Theme.change(economy.totalMoneyChange),

@@ -47,10 +47,10 @@ public final class MarketGameTest implements FabricClientGameTest {
             harness.go(Route.of(Route.Kind.MARKET));
 
             // Metric and mode are dropdowns in the chart's header.
-            harness.click(harness.mark("menu:by turnover"));
-            harness.move(harness.mark("option:by volume"));
+            harness.click(harness.mark("menu:by $ traded"));
+            harness.move(harness.mark("option:by items"));
             harness.shot("market-dropdown");
-            harness.click(harness.mark("option:by volume"));
+            harness.click(harness.mark("option:by items"));
             harness.settle();
             require(BagelTV.config().leadersMetric.equals("volume") && asked("/v1/market/leaders?metric=volume"),
                     "The metric dropdown asks for leaders by volume");
@@ -63,7 +63,7 @@ public final class MarketGameTest implements FabricClientGameTest {
             harness.move(box[0] + box[2] / 2, box[1] + box[3] / 2);
             harness.shot("market-leaders-share");
             harness.pick("as shares", "per bucket");
-            harness.pick("by volume", "by turnover");
+            harness.pick("by items", "by $ traded");
 
             // The legend under the chart hides and shows a series.
             harness.click(harness.mark("legend:first"));
