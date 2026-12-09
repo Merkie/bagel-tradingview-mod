@@ -114,6 +114,15 @@ public final class FakeApi implements ClientModInitializer {
             org.slf4j.LoggerFactory.getLogger("bagel-tradingview-test").error("Fake API failed on {}", path, exception);
         }
         byte[] bytes = GSON.toJson(body).getBytes(StandardCharsets.UTF_8);
+        String acceptEncoding = exchange.getRequestHeaders().getFirst("Accept-Encoding");
+        if (acceptEncoding != null && acceptEncoding.toLowerCase().contains("gzip")) {
+            var buf = new java.io.ByteArrayOutputStream();
+            try (var gzip = new java.util.zip.GZIPOutputStream(buf)) {
+                gzip.write(bytes);
+            }
+            bytes = buf.toByteArray();
+            exchange.getResponseHeaders().set("Content-Encoding", "gzip");
+        }
         exchange.getResponseHeaders().set("Content-Type", "application/json");
         exchange.sendResponseHeaders(status, bytes.length);
         try (var out = exchange.getResponseBody()) {

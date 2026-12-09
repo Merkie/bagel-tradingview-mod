@@ -5,6 +5,8 @@ import com.google.gson.JsonObject;
 import com.merkie.bageltv.BagelTV;
 import net.minecraft.client.Minecraft;
 
+import java.io.ByteArrayInputStream;
+import java.io.IOException;
 import java.net.URI;
 import java.net.URLEncoder;
 import java.net.http.HttpClient;
@@ -15,6 +17,7 @@ import java.time.Duration;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
+import java.util.zip.GZIPInputStream;
 
 /**
  * The BagelTV data API. A view asks for a path every frame it draws and gets that path's cache entry back; the
@@ -74,16 +77,22 @@ public final class Api {
     }
 
     /** The cache entry for a path such as {@code /v1/items?sort=turnover}, fetching it if it is new or old. */
-    @SuppressWarnings("unchecked")
     public static <T> Query<T> get(String path, Class<T> type) {
+        return get(path, type, REFRESH_MS);
+    }
+
+    /** The cache entry for a path with its own refresh interval in milliseconds (ignored when tests override it). */
+    @SuppressWarnings("unchecked")
+    public static <T> Query<T> get(String path, Class<T> type, long refreshMs) {
         long now = System.currentTimeMillis();
+        long ttl = System.getProperty("bageltv.refresh") != null ? REFRESH_MS : refreshMs;
         Query<T> query = (Query<T>) CACHE.get(path);
         if (query == null) {
             query = new Query<>(path, type);
             CACHE.put(path, query);
         }
         query.usedAt = now;
-        if (!query.loading && now - query.fetchedAt > REFRESH_MS && now - query.failedAt > RETRY_MS) fetch(query);
+        if (!query.loading && now - query.fetchedAt > ttl && now - query.failedAt > RETRY_MS) fetch(query);
         sweep(now);
         return query;
     }
@@ -126,6 +135,8 @@ public final class Api {
         if (request != null) request.cancel(true);
     }
 
+    private record Parsed<T>(T data, String error) {}
+
     private static <T> void fetch(Query<T> query) {
         query.loading = true;
         HttpRequest request;
@@ -134,6 +145,7 @@ public final class Api {
                     .timeout(Duration.ofSeconds(15))
                     .header("User-Agent", BagelTV.NAME + "/" + BagelTV.VERSION)
                     .header("Accept", "application/json")
+                    .header("Accept-Encoding", "gzip")
                     .build();
         } catch (IllegalArgumentException badPath) {
             query.loading = false;
@@ -141,52 +153,75 @@ public final class Api {
             query.error = "Bad request";
             return;
         }
-        CompletableFuture<HttpResponse<String>> future = HTTP.sendAsync(request, HttpResponse.BodyHandlers.ofString());
+        // Decompress and parse JSON on the HTTP worker thread so large answers never hitch the render thread.
+        CompletableFuture<Parsed<T>> future = HTTP.sendAsync(request, HttpResponse.BodyHandlers.ofByteArray())
+                .handle((response, exception) -> decode(response, exception, query.type));
         query.request = future;
-        future.whenComplete((response, exception) -> Minecraft.getInstance().execute(() -> {
+        future.thenAccept(result -> Minecraft.getInstance().execute(() -> {
             // A dropped request's answer is ignored; a newer request owns the entry by now.
             if (query.request != future) return;
             query.request = null;
             query.loading = false;
             long now = System.currentTimeMillis();
-            String error;
-            if (exception != null) {
-                error = "Can't reach the market data";
-            } else if (response.statusCode() / 100 != 2 || response.statusCode() == 202) {
-                error = errorText(response);
-            } else {
-                try {
-                    T parsed = GSON.fromJson(response.body(), query.type);
-                    if (parsed == null) throw new IllegalStateException("empty");
-                    query.data = parsed;
-                    query.version++;
-                    query.error = null;
-                    query.fetchedAt = now;
-                    return;
-                } catch (RuntimeException unreadable) {
-                    error = "Unexpected answer from the market data";
-                }
+            if (result.error == null) {
+                query.data = result.data;
+                query.version++;
+                query.error = null;
+                query.fetchedAt = now;
+                return;
             }
-            query.error = error;
+            query.error = result.error;
             query.failedAt = now;
         }));
     }
 
-    private static String errorText(HttpResponse<String> response) {
+    private static <T> Parsed<T> decode(HttpResponse<byte[]> response, Throwable exception, Class<T> type) {
+        if (exception != null) return new Parsed<>(null, "Can't reach the market data");
+        String body;
+        try {
+            body = readBody(response);
+        } catch (IOException unreadable) {
+            return new Parsed<>(null, "Unexpected answer from the market data");
+        }
+        if (response.statusCode() / 100 != 2 || response.statusCode() == 202) {
+            return new Parsed<>(null, errorText(response.statusCode(), body));
+        }
+        try {
+            T parsed = GSON.fromJson(body, type);
+            if (parsed == null) throw new IllegalStateException("empty");
+            return new Parsed<>(parsed, null);
+        } catch (RuntimeException unreadable) {
+            return new Parsed<>(null, "Unexpected answer from the market data");
+        }
+    }
+
+    private static String readBody(HttpResponse<byte[]> response) throws IOException {
+        byte[] raw = response.body();
+        if (raw == null || raw.length == 0) return "";
+        String encoding = response.headers().firstValue("Content-Encoding").orElse("");
+        if (encoding.toLowerCase().contains("gzip")) {
+            try (GZIPInputStream gzip = new GZIPInputStream(new ByteArrayInputStream(raw))) {
+                raw = gzip.readAllBytes();
+            }
+        }
+        return new String(raw, StandardCharsets.UTF_8);
+    }
+
+    private static String errorText(int status, String body) {
         String code = null;
         try {
-            JsonObject object = GSON.fromJson(response.body(), JsonObject.class);
+            JsonObject object = GSON.fromJson(body, JsonObject.class);
             if (object != null && object.has("error")) code = object.get("error").getAsString();
         } catch (RuntimeException ignored) {
             // Not the API's JSON error.
         }
-        if (code == null) return "Market data answered " + response.statusCode();
+        if (code == null) return "Market data answered " + status;
         return switch (code) {
             case "item_not_found" -> "No trades recorded for this item";
             case "player_not_found" -> "No player by that name";
             case "pending" -> "Still looking this player up";
             case "upstream_error" -> "Bagel isn't answering right now";
-            default -> "Market data answered " + response.statusCode();
+            default -> "Market data answered " + status;
         };
     }
 }
