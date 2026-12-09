@@ -3,7 +3,7 @@ package com.merkie.bageltv.ui;
 /** A place in the terminal: a view and, for an item or a player, which one. */
 public record Route(Kind kind, String arg) {
     public enum Kind {
-        MARKET("Market", Icon.MARKET), SCREENER("Screener", Icon.SCREENER), ORDERS("Orders", Icon.ORDERS),
+        MARKET("Market", Icon.MARKET), SCREENER("All Items", Icon.SCREENER), ORDERS("Orders", Icon.ORDERS),
         PLAYERS("Players", Icon.PLAYERS), ECONOMY("Economy", Icon.ECONOMY), BILLFORD("Billford", Icon.BILLFORD),
         ITEM("Item", Icon.ITEM),
         PLAYER("Player", Icon.PLAYER);

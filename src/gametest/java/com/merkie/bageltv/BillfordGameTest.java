@@ -27,9 +27,9 @@ public final class BillfordGameTest implements FabricClientGameTest {
             require(FakeApi.requests().stream().anyMatch(request -> request.path().equals("/v1/billford")),
                     "The view asks for his trades");
             BillfordView view = harness.view(BillfordView.class);
-            require(harness.mark("billford:verdict") != null, "The trade he offers now has a verdict");
-            harness.move(harness.mark("billford:By AH sales"));
-            harness.shot("billford-rating-hover");
+            require(harness.mark("billford:now") != null, "The trade he offers now has its own card");
+            harness.park();
+            harness.shot("billford-now");
 
             LocalDate today = context.computeOnClient(client -> view.today());
             // The fake's days, counted back from today: a ten-day loop whose sixth day is never read, and day 12 missed

@@ -25,8 +25,8 @@ import java.util.function.Function;
  * series. The dashboard puts any of them in either of its chart slots, and the Economy view uses three.
  */
 public abstract class Board {
-    public static final String[] KINDS = {"index", "leaders", "players", "supply", "online", "escrow"};
-    public static final String[] NAMES = {"Market index", "Top items", "Top players", "Money supply",
+    public static final String[] KINDS = {"index", "activity", "leaders", "players", "supply", "online", "escrow"};
+    public static final String[] NAMES = {"Market index", "Money traded", "Top items", "Top players", "Money supply",
             "Players online", "Money in buy orders"};
 
     public final Chart chart;
@@ -47,6 +47,7 @@ public abstract class Board {
 
     public static Board create(String kind) {
         return switch (kind) {
+            case "activity" -> new Activity();
             case "leaders" -> new Leaders();
             case "players" -> new Players();
             case "supply", "online", "escrow" -> new Economy(kind);
@@ -146,10 +147,76 @@ public abstract class Board {
         }
     }
 
+    /** Money moving through the economy per bucket: AH sales, orders paid, and their total, over AH trades. */
+    public static final class Activity extends Board {
+        private Object built;
+        private String tf = "";
+
+        public Activity() {
+            super("market:activity");
+            chart.format = ValueFormat.MONEY;
+            chart.histogramFormat = ValueFormat.COUNT;
+            chart.tagLines = true;
+        }
+
+        private static String per(String tf) {
+            return switch (tf) {
+                case "1d" -> "per day";
+                case "4h" -> "per 4h";
+                case "1h" -> "per hour";
+                case "15m" -> "per 15m";
+                default -> "per 5m";
+            };
+        }
+
+        @Override
+        protected int controls(Ui ui, int x, int y, int right) {
+            return note(ui, per(tf), x, y, right);
+        }
+
+        @Override
+        protected void draw(Ui ui, int x, int y, int w, int h) {
+            String next = MarketView.leadersTf(Parts.window());
+            Api.Query<Models.Candles> query = Api.get("/v1/market/candles?tf=" + next + "&limit=500",
+                    Models.Candles.class);
+            if (query.data != null && query.data != built) {
+                built = query.data;
+                List<Models.Candle> list = query.data.candles == null ? List.of() : query.data.candles;
+                int n = list.size();
+                double[] t = new double[n], ah = new double[n], ord = new double[n], total = new double[n],
+                        trades = new double[n];
+                boolean[] up = new boolean[n];
+                for (int i = 0; i < n; i++) {
+                    Models.Candle candle = list.get(i);
+                    t[i] = candle.t;
+                    ah[i] = candle.turnover == null ? 0 : candle.turnover;
+                    ord[i] = candle.orderTurnover == null ? 0 : candle.orderTurnover;
+                    total[i] = ah[i] + ord[i];
+                    trades[i] = candle.trades == null ? 0 : candle.trades;
+                    up[i] = i == 0 || total[i] >= total[i - 1];
+                }
+                double bucket = MarketView.seconds(next);
+                chart.lines.clear();
+                chart.lineBucket = bucket;
+                Line sum = new Line("Total", Theme.UP, t, total);
+                sum.area = true;
+                chart.lines.add(sum);
+                chart.lines.add(new Line("AH sales", Theme.ACCENT, t, ah));
+                chart.lines.add(new Line("Orders paid", Theme.ORDERS, t, ord));
+                chart.histogram = new Histogram("AH sales", t, trades, up, bucket);
+                if (!next.equals(tf)) chart.fit();
+            }
+            tf = next;
+            chart.title = picker == null ? "Money traded, " + per(tf) : "";
+            chart.render(ui, x, y, w, h);
+            state(ui, query, x, y, w, h);
+        }
+    }
+
     /** The ten leading items over the window, each a line in its item's own color; or their ranks; or shares. */
     static final class Leaders extends Board {
         private static final String[] METRICS = {"turnover", "volume", "trades"};
-        private static final String[] METRIC_LABELS = {"by turnover", "by volume", "by trades"};
+        private static final String[] METRIC_LABELS = {"by $ traded", "by items", "by sales"};
         private static final String[] MODES = {"value", "rank", "share"};
         private static final String[] MODE_LABELS = {"per bucket", "by rank", "as shares"};
         private final Object metricMenu = new Object(), modeMenu = new Object();

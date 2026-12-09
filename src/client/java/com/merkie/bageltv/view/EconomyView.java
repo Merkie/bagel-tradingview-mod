@@ -6,20 +6,21 @@ import com.merkie.bageltv.data.Models;
 import com.merkie.bageltv.ui.Theme;
 import com.merkie.bageltv.ui.Ui;
 
-/** The server's money: how much exists, how many players are on, and how much is locked in buy orders. */
+/** The server's economy: total money, daily money traded (AH + orders), players online, and money in buy orders. */
 public final class EconomyView extends View {
     private final Board supply = new Board.Economy("supply");
+    private final Board activity = new Board.Activity();
     private final Board online = new Board.Economy("online");
     private final Board escrow = new Board.Economy("escrow");
 
-    /** The three charts, for tests. */
+    /** The four charts, for tests. */
     public com.merkie.bageltv.chart.Chart[] charts() {
-        return new com.merkie.bageltv.chart.Chart[] {supply.chart, online.chart, escrow.chart};
+        return new com.merkie.bageltv.chart.Chart[] {supply.chart, online.chart, escrow.chart, activity.chart};
     }
 
     @Override
     public boolean key(int key) {
-        return supply.chart.key(key) || online.chart.key(key) || escrow.chart.key(key);
+        return supply.chart.key(key) || activity.chart.key(key) || online.chart.key(key) || escrow.chart.key(key);
     }
 
     @Override
@@ -54,10 +55,11 @@ public final class EconomyView extends View {
         }
         int bodyTop = top + 27 + Parts.GAP;
         int bodyH = y + h - bodyTop;
-        int upper = (bodyH - Parts.GAP) * 55 / 100;
-        supply.render(ui, x, bodyTop, w, upper);
-        int lowerTop = bodyTop + upper + Parts.GAP;
+        int upper = (bodyH - Parts.GAP) / 2;
         int half = (w - Parts.GAP) / 2;
+        supply.render(ui, x, bodyTop, half, upper);
+        activity.render(ui, x + half + Parts.GAP, bodyTop, w - half - Parts.GAP, upper);
+        int lowerTop = bodyTop + upper + Parts.GAP;
         online.render(ui, x, lowerTop, half, bodyH - upper - Parts.GAP);
         escrow.render(ui, x + half + Parts.GAP, lowerTop, w - half - Parts.GAP, bodyH - upper - Parts.GAP);
     }
