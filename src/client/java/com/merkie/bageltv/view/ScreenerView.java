@@ -38,26 +38,26 @@ public final class ScreenerView extends View {
         table.col("Last", 50, (ui, row, x, y, w, h) -> Table.right(ui, Fmt.money(row.last), x, y, w, h, Theme.TEXT))
                 .sort("last").tip("Unit price of the latest sale");
         table.col("Change", 48, (ui, row, x, y, w, h) -> Table.right(ui, row.change == null ? ""
-                : Fmt.pct(row.change), x, y, w, h, Theme.change(row.change))).sort("change").tip("VWAP against the window before");
-        table.col("VWAP", 50, (ui, row, x, y, w, h) -> Table.right(ui, Fmt.money(row.vwap), x, y, w, h, Theme.MUTED))
-                .sort("vwap").tip("Volume-weighted average price: turnover over volume").drop(8);
-        table.col("Turnover", 62, (ui, row, x, y, w, h) -> Table.right(ui, row.floor() + Fmt.money(row.turnover), x,
-                y, w, h, Theme.TEXT)).sort("turnover").tip("Money traded");
-        table.col("Volume", 46, (ui, row, x, y, w, h) -> Table.right(ui, row.floor() + Fmt.count(row.volume), x, y,
-                w, h, Theme.TEXT)).sort("volume").tip("Items traded");
-        table.col("Trades", 42, (ui, row, x, y, w, h) -> Table.right(ui, row.floor() + Fmt.count(row.trades), x, y,
-                w, h, Theme.MUTED)).sort("trades").tip("Number of sales").drop(5);
-        table.col("Sold", 40, (ui, row, x, y, w, h) -> Table.right(ui, Fmt.share(row.sellThrough), x, y, w, h,
+                : Fmt.pct(row.change), x, y, w, h, Theme.change(row.change))).sort("change").tip("Average price vs the prior window");
+        table.col("Avg price", 54, (ui, row, x, y, w, h) -> Table.right(ui, Fmt.money(row.vwap), x, y, w, h, Theme.MUTED))
+                .sort("vwap").tip("Volume-weighted average AH sale price").drop(8);
+        table.col("$ Traded", 58, (ui, row, x, y, w, h) -> Table.right(ui, row.floor() + Fmt.money(row.turnover), x,
+                y, w, h, Theme.TEXT)).sort("turnover").tip("Money traded on the AH in this window");
+        table.col("Items", 42, (ui, row, x, y, w, h) -> Table.right(ui, row.floor() + Fmt.count(row.volume), x, y,
+                w, h, Theme.TEXT)).sort("volume").tip("Items bought on the AH in this window");
+        table.col("Sales", 38, (ui, row, x, y, w, h) -> Table.right(ui, row.floor() + Fmt.count(row.trades), x, y,
+                w, h, Theme.MUTED)).sort("trades").tip("Number of AH sales in this window").drop(5);
+        table.col("Sell rate", 52, (ui, row, x, y, w, h) -> Table.right(ui, Fmt.share(row.sellThrough), x, y, w, h,
                 row.sellThrough == null ? Theme.FAINT : row.sellThrough >= 0.5 ? Theme.UP : Theme.MUTED))
-                .sort("sellThrough").tip("Sell-through: share of new listings that sold").drop(4);
-        table.col("Sells in", 52, (ui, row, x, y, w, h) -> Table.right(ui, Fmt.duration(row.medianTimeToSell), x, y,
+                .sort("sellThrough").tip("Share of new listings that sold in this window").drop(4);
+        table.col("Sells in", 50, (ui, row, x, y, w, h) -> Table.right(ui, Fmt.duration(row.medianTimeToSell), x, y,
                 w, h, Theme.MUTED)).sort("medianTimeToSell").tip("Median time from listing to sale").drop(6);
         table.col("Premium", 50, (ui, row, x, y, w, h) -> Table.right(ui, Fmt.ratio(row.premium), x, y, w, h,
                 row.premium == null ? Theme.FAINT : row.premium >= 1 ? Theme.UP : Theme.DOWN))
                 .sort("premium").tip("VWAP over worth, the /sell value").drop(7);
-        table.col("Top order", 56, (ui, row, x, y, w, h) -> Table.right(ui, Fmt.money(row.bestBid), x, y, w, h, Theme.ORDERS))
+        table.col("Top order", 60, (ui, row, x, y, w, h) -> Table.right(ui, Fmt.money(row.bestBid), x, y, w, h, Theme.ORDERS))
                 .sort("bestBid").tip("Highest open buy order").drop(1);
-        table.col("AH price", 52, (ui, row, x, y, w, h) -> Table.right(ui, Fmt.money(row.bestAsk), x, y, w, h, Theme.ACCENT))
+        table.col("AH price", 58, (ui, row, x, y, w, h) -> Table.right(ui, Fmt.money(row.bestAsk), x, y, w, h, Theme.ACCENT))
                 .sort("bestAsk").tip("Cheapest listing").drop(3);
         table.col("Listed", 44, (ui, row, x, y, w, h) -> Table.right(ui, row.askListings == null
                 || row.askListings == 0 ? "-" : Fmt.count(row.askListings), x, y, w, h, row.askListings == null
@@ -73,12 +73,12 @@ public final class ScreenerView extends View {
 
     @Override
     public void render(Ui ui, int x, int y, int w, int h) {
-        int tx = Parts.title(ui, "Screener", null, x, y);
+        int tx = Parts.title(ui, "All Items", null, x, y);
         int right = Parts.windowSelector(ui, x + w, y);
         int minW = ui.segmentsWidth(MIN_LABELS);
         right -= 6 + minW;
         ui.segments(right, y + 1, MIN_LABELS, minTrades, picked -> minTrades = picked);
-        String label = "Trades";
+        String label = "Sales";
         right -= 5 + ui.width(label);
         ui.text(label, right, y + 5, Theme.FAINT);
         int fieldW = Math.clamp(right - 8 - tx, 60, 150);
