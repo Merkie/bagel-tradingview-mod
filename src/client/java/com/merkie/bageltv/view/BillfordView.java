@@ -58,29 +58,6 @@ public final class BillfordView extends View {
         return text.toString();
     }
 
-    /** Whether a trade gives back more than it takes. The two kinds of price each get a say. */
-    static String verdict(BillfordTrade trade) {
-        Double worth = trade.worthRatio, ah = trade.ahRatio;
-        if (worth == null && ah == null) return "-";
-        if (worth == null || ah == null || worth >= 1 == ah >= 1) {
-            return (worth != null ? worth : ah) >= 1 ? "Worth it" : "Not worth it";
-        }
-        return worth >= 1 ? "Only by worth" : "Only by AH sales";
-    }
-
-    private static int verdictColor(BillfordTrade trade) {
-        return switch (verdict(trade)) {
-            case "Worth it" -> Theme.UP;
-            case "Not worth it" -> Theme.DOWN;
-            case "-" -> Theme.FAINT;
-            default -> Theme.WARN;
-        };
-    }
-
-    private static int color(Double ratio) {
-        return ratio == null ? Theme.FAINT : ratio >= 1 ? Theme.UP : Theme.DOWN;
-    }
-
     /**
      * One side of a trade in a row 18 px tall: each item's icon, count and name. With links, a name opens its
      * item. Returns the width drawn.
@@ -102,32 +79,17 @@ public final class BillfordView extends View {
         return cx - 6 - x;
     }
 
+    /** Compact hover tooltip so checking a day does not hide the rest of the calendar. */
     private static List<String> tip(Day day) {
         List<String> lines = new ArrayList<>();
         BillfordTrade trade = day.trade;
-        lines.add((day.expected && trade != null ? "Expected " : "") + Fmt.dayClock(day.start) + " to "
-                + Fmt.dayClock(day.start + DAY));
+        lines.add((day.expected && trade != null ? "Expected " : "") + Fmt.day(day.start));
         if (trade == null) {
             lines.add(day.expected ? "Not recorded last time" : "Not recorded");
             return lines;
         }
-        for (BillfordItem item : trade.give) lines.add("Give " + Fmt.countExact(item.qty) + " " + item.label()
-                + "\t" + prices(item));
-        for (BillfordItem item : trade.get) lines.add("Get " + Fmt.countExact(item.qty) + " " + item.label()
-                + "\t" + prices(item));
-        if (trade.worthRatio != null) lines.add("By worth\t" + Fmt.moneyExact(trade.giveWorth) + " for "
-                + Fmt.moneyExact(trade.getWorth));
-        if (trade.ahRatio != null) lines.add("By AH sales\t" + Fmt.moneyExact(trade.giveAh) + " for "
-                + Fmt.moneyExact(trade.getAh));
-        if (!verdict(trade).equals("-")) lines.add("Verdict\t" + verdict(trade));
+        lines.add(words(trade));
         return lines;
-    }
-
-    /** An item's two prices each, as they were when its trade was last seen, or today's for a trade still to come. */
-    private static String prices(BillfordItem item) {
-        if (item.key) return "key balance, no price";
-        return "worth " + (item.worth == null ? "-" : Fmt.moneyExact(item.worth)) + ", AH sales "
-                + (item.ah == null ? "-" : Fmt.moneyExact(item.ah));
     }
 
     @Override
@@ -312,8 +274,7 @@ public final class BillfordView extends View {
                     Theme.FAINT);
             return;
         }
-        if (size >= 44) lines(ui, trade, x, y + 11 + (size - 15 - 33) / 2, size);
-        if (!verdict(trade).equals("-")) ui.fill(x + 2, y + size - 4, size - 4, 2, verdictColor(trade));
+        if (size >= 44) lines(ui, trade, x, y + 11 + (size - 13 - 33) / 2, size);
     }
 
     /** A trade in two lines, what he takes over what he gives, each item's count beside its icon, the icons lined up. */
@@ -345,17 +306,17 @@ public final class BillfordView extends View {
         return cx - x;
     }
 
-    /**
-     * The trade he offers now, in a column: each item he takes and gives, how long until it changes and what the loop
-     * says comes after it, how each kind of price rates it and the verdict. Under it, what the colors of the strips
-     * on the squares mean.
-     */
+    /** The trade he offers now, in a column: each item he takes and gives, when it changes, and what comes next. */
     private void current(Ui ui, BillfordTrade trade, BillfordTrade next, Long changesAt, int x, int y, int w,
                          long now) {
         boolean ahead = changesAt != null && next != null && !next.give.isEmpty();
+        boolean hasAh = trade.giveAh != null && trade.getAh != null;
+        boolean hasWorth = trade.giveWorth != null && trade.getWorth != null;
+        int priceRows = (hasAh ? 1 : 0) + (hasWorth ? 1 : 0);
         int height = 14 + 4 + 18 * (trade.give.size() + trade.get.size()) + 9 + 4 + (changesAt != null ? 11 : 0)
-                + (ahead ? 11 : 0) + 4 + 3 * 27 + 2 * Parts.GAP + 6;
+                + (ahead ? 11 : 0) + (priceRows > 0 ? 6 + priceRows * 11 : 0) + 6;
         int ry = Parts.card(ui, x, y, w, height, "Trading now") + 4;
+        ui.mark("billford:now", x + w / 2, y + 7);
         for (BillfordItem item : trade.give) {
             side(ui, List.of(item), x + 6, ry, w - 12, true);
             ry += 18;
@@ -378,33 +339,19 @@ public final class BillfordView extends View {
             ui.text(ui.fit("Next: " + words(next), w - 12), x + 6, ry, Theme.FAINT);
             ry += 11;
         }
-        ry += 4;
-        rating(ui, x + 6, ry, w - 12, "By worth", trade.worthRatio, trade.giveWorth, trade.getWorth);
-        ry += 27 + Parts.GAP;
-        rating(ui, x + 6, ry, w - 12, "By AH sales", trade.ahRatio, trade.giveAh, trade.getAh);
-        ry += 27 + Parts.GAP;
-        ui.box(x + 6, ry, w - 12, 27, Theme.RAISED, Theme.BORDER);
-        ui.text("Verdict", x + 11, ry + 4, Theme.FAINT);
-        ui.text(ui.fit(verdict(trade), w - 20), x + 11, ry + 15, verdictColor(trade));
-        ui.mark("billford:verdict", x + w / 2, ry + 13);
-        int ly = y + height + 8;
-        String[] labels = {"Worth it", "Only by worth or AH sales", "Not worth it"};
-        int[] colors = {Theme.UP, Theme.WARN, Theme.DOWN};
-        for (int i = 0; i < labels.length; i++, ly += 11) {
-            ui.fill(x + 2, ly + 2, 10, 2, colors[i]);
-            ui.text(labels[i], x + 17, ly, Theme.MUTED);
+        if (priceRows > 0) {
+            ry += 2;
+            ui.hline(x + 6, ry, w - 12, Theme.GRID);
+            ry += 4;
+            if (hasAh) {
+                ui.text("AH value", x + 6, ry, Theme.FAINT);
+                ui.textRight(Fmt.money(trade.giveAh) + " -> " + Fmt.money(trade.getAh), x + w - 6, ry, Theme.MUTED);
+                ry += 11;
+            }
+            if (hasWorth) {
+                ui.text("/sell worth", x + 6, ry, Theme.FAINT);
+                ui.textRight(Fmt.money(trade.giveWorth) + " -> " + Fmt.money(trade.getWorth), x + w - 6, ry, Theme.MUTED);
+            }
         }
-    }
-
-    /** One kind of price's say: get over give, with the two totals behind it. */
-    private static void rating(Ui ui, int x, int y, int w, String label, Double ratio, Double give, Double get) {
-        ui.box(x, y, w, 27, Theme.RAISED, Theme.BORDER);
-        ui.mark("billford:" + label, x + w / 2, y + 13);
-        ui.text(label, x + 5, y + 4, Theme.FAINT);
-        int used = ui.text(Fmt.ratio(ratio), x + 5, y + 15, color(ratio));
-        if (ratio == null) return;
-        String totals = Fmt.money(give) + " for " + Fmt.money(get);
-        if (used + ui.width(totals) + 14 <= w) ui.textRight(totals, x + w - 5, y + 15, Theme.MUTED);
-        if (ui.hover(x, y, w, 27)) ui.tip(label, "You give\t" + Fmt.moneyExact(give), "You get\t" + Fmt.moneyExact(get));
     }
 }

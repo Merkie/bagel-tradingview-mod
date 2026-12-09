@@ -27,8 +27,8 @@ import java.util.List;
  */
 public final class ItemView extends View {
     private static final String[] TFS = {"5m", "15m", "1h", "4h", "1d"};
-    private static final String[] STAT_ROWS = {"Trades", "Volume", "Turnover", "Items/hr", "Sales/hr", "Orders/hr",
-            "VWAP", "Median", "Low", "High", "Change", "Sold", "Sells in"};
+    private static final String[] STAT_ROWS = {"Sales", "Items", "$ Traded", "Items/hr", "Sales/hr", "Orders/hr",
+            "Avg price", "Median", "Low", "High", "Change", "Sell rate", "Sells in"};
 
     private final String key;
     private final Chart chart;

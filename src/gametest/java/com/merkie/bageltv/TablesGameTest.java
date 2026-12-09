@@ -60,7 +60,7 @@ public final class TablesGameTest implements FabricClientGameTest {
             // The filter box takes typing, the hotkey's letter included, without closing the terminal.
             int[] field = context.computeOnClient(client -> {
                 int[] bounds = Harness.screen(client).bounds();
-                return new int[] {bounds[0] + 72 + 7 + client.font.width("Screener") + 30, bounds[1] + 17 + 3 + 7};
+                return new int[] {bounds[0] + 72 + 7 + client.font.width("All Items") + 30, bounds[1] + 17 + 3 + 7};
             });
             harness.click(field);
             harness.type("b");
