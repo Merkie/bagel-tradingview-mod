@@ -411,7 +411,7 @@ public final class TerminalScreen extends Screen implements Ui.Nav {
         int searchX = right - 5 - searchW;
         ui.field(search, searchX, y + 2, searchW, Icon.SEARCH);
         // The item names are asked for as soon as the box has the cursor, so the first letters already find items.
-        if (ui.focus == search) Api.get(ITEM_NAMES, Models.ItemList.class);
+        if (ui.focus == search) Api.get(ITEM_NAMES, Models.ItemList.class, ITEM_NAMES_REFRESH_MS);
         dropX = searchX;
         searchAt = searchX;
         dropY = y + TITLE;
@@ -539,6 +539,8 @@ public final class TerminalScreen extends Screen implements Ui.Nav {
 
     /** Every item with a page, most traded first. Items are matched here, so they show without waiting on anything. */
     private static final String ITEM_NAMES = "/v1/items/names";
+    /** Names barely change; match the server's five-minute cache instead of re-downloading every 25 seconds. */
+    private static final long ITEM_NAMES_REFRESH_MS = 5 * 60_000;
     private String matchedFor;
     private Models.ItemList matchedIn;
     private final List<Found> matched = new ArrayList<>();
@@ -595,7 +597,7 @@ public final class TerminalScreen extends Screen implements Ui.Nav {
 
     private void dropdown() {
         String q = search.text.trim();
-        Api.Query<Models.ItemList> items = Api.get(ITEM_NAMES, Models.ItemList.class);
+        Api.Query<Models.ItemList> items = Api.get(ITEM_NAMES, Models.ItemList.class, ITEM_NAMES_REFRESH_MS);
         Api.Query<Models.PlayerSearch> players = Api.get("/v1/players/search?q=" + Api.encode(q),
                 Models.PlayerSearch.class);
         results.clear();

@@ -290,28 +290,62 @@ public final class ItemView extends View {
         int shown = Math.max(market, 0);
         boolean both = shown == 2;
         String ahPath = candlesPath(false), orderPath = candlesPath(true);
+        Models.ChartHints hints = row == null ? null : row.chart;
         if (tf == null && market >= 0) {
-            Api.Query<Models.Candles> probe = Api.get((shown == 1 ? orderPath : ahPath) + "5m", Models.Candles.class);
-            if (probe.data != null) tf = pickTf(probe.data.candles == null ? List.of() : probe.data.candles);
-            else if (probe.error != null) tf = "5m";
+            if (hints != null) {
+                String picked = shown == 1 ? hints.orderTf : hints.ahTf;
+                tf = picked != null ? picked : "5m";
+            } else {
+                Api.Query<Models.Candles> probe = Api.get((shown == 1 ? orderPath : ahPath) + "5m", Models.Candles.class);
+                if (probe.data != null) tf = pickTf(probe.data.candles == null ? List.of() : probe.data.candles);
+                else if (probe.error != null) tf = "5m";
+            }
         }
         String size = tf == null ? "5m" : tf;
         // Candles imply steady trading. A market with fewer than a dozen five-minute candles that traded has each
         // sale or filled bucket drawn as itself, at every candle size, so the choice never flips between sizes.
-        Api.Query<Models.Candles> ah = shown != 1 ? Api.get(ahPath + size, Models.Candles.class) : null;
-        Api.Query<Models.Candles> ahFinest = shown != 1 ? Api.get(ahPath + "5m", Models.Candles.class) : null;
-        Api.Query<Models.Candles> filled = shown != 0 ? Api.get(orderPath + size, Models.Candles.class) : null;
-        Api.Query<Models.Candles> filledFinest = shown != 0 ? Api.get(orderPath + "5m", Models.Candles.class) : null;
-        Api.Query<Models.Trades> sales = shown == 0 ? Api.get("/v1/items/" + Api.encode(key) + "/trades?limit=100",
-                Models.Trades.class) : null;
-        boolean ahThin = ahFinest != null && ahFinest.data != null && traded(ahFinest.data) < 12;
-        boolean filledThin = filledFinest != null && filledFinest.data != null && traded(filledFinest.data) < 12;
+        // When the server sends chart hints, we skip fetching 2,000 five-minute candles unless we actually draw them.
+        boolean knownThin = hints != null;
+        boolean ahThin = knownThin && hints.ahThin;
+        boolean filledThin = knownThin && hints.orderThin;
+        Api.Query<Models.Candles> ah = null, ahFinest = null, filled = null, filledFinest = null;
+        Api.Query<Models.Trades> sales = null;
+        if (row != null) {
+            if (shown != 1) {
+                if (!knownThin || (both && ahThin)) ahFinest = Api.get(ahPath + "5m", Models.Candles.class);
+                if (!knownThin || !ahThin) ah = Api.get(ahPath + size, Models.Candles.class);
+            }
+            if (shown != 0) {
+                if (!knownThin || filledThin) filledFinest = Api.get(orderPath + "5m", Models.Candles.class);
+                if (!knownThin || !filledThin) filled = Api.get(orderPath + size, Models.Candles.class);
+            }
+            if (shown == 0) {
+                sales = Api.get("/v1/items/" + Api.encode(key) + "/trades?limit=100", Models.Trades.class);
+            }
+        }
+        if (!knownThin) {
+            ahThin = ahFinest != null && ahFinest.data != null && traded(ahFinest.data) < 12;
+            filledThin = filledFinest != null && filledFinest.data != null && traded(filledFinest.data) < 12;
+        }
         boolean dots = tf != null && !both && (shown == 0 ? ahThin : filledThin);
         salesOnly = dots;
-        Object[] from = both ? new Object[] {ah.data, ahFinest.data, filled.data, filledFinest.data}
-                : shown == 0 ? new Object[] {dots ? sales.data : ah.data, ahFinest.data}
-                : new Object[] {filled.data, filledFinest.data};
-        boolean ready = tf != null;
+        Object[] from;
+        if (row == null || tf == null) {
+            from = new Object[] {null};
+        } else if (both) {
+            from = knownThin
+                    ? new Object[] {(ahThin ? ahFinest : ah).data, (filledThin ? filledFinest : filled).data}
+                    : new Object[] {ah.data, ahFinest.data, filled.data, filledFinest.data};
+        } else if (shown == 0) {
+            from = knownThin
+                    ? new Object[] {(dots ? sales : ah).data}
+                    : new Object[] {(dots ? sales : ah).data, ahFinest.data};
+        } else {
+            from = knownThin
+                    ? new Object[] {(dots ? filledFinest : filled).data}
+                    : new Object[] {filled.data, filledFinest.data};
+        }
+        boolean ready = row != null && tf != null;
         for (Object part : from) ready &= part != null;
         String shape = shown + size + config.itemChart + config.itemVwap + dots + ahThin + filledThin;
         if (ready && (!java.util.Arrays.equals(from, builtFrom) || !shape.equals(builtShape))) {
