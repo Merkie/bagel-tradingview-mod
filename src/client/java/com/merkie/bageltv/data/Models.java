@@ -31,6 +31,8 @@ public final class Models {
         public Map<String, WindowStats> windows;
         public Long firstTrade;
         public List<Variant> variants;
+        /** Default candle sizes and thin-market flags, so the item chart opens without probing 5m candles first. */
+        public ChartHints chart;
 
         public String label() {
             return compact(name != null ? name : item);
@@ -74,6 +76,11 @@ public final class Models {
     public static final class Variant {
         public String key;
         public Double worth;
+    }
+
+    public static final class ChartHints {
+        public String ahTf, orderTf;
+        public boolean ahThin, orderThin;
     }
 
     public static final class OrderRow {
