@@ -159,6 +159,22 @@ public final class Models {
         public int[] rank;
     }
 
+    /** One curated item basket ("ETF"): equal-weighted basket index and per-item % change over the window. */
+    public static final class Etf {
+        public String id, name, window, tf;
+        public double base;
+        public Double change;
+        public long[] buckets;
+        public Double[] index;
+        public List<EtfItem> items;
+    }
+
+    public static final class EtfItem {
+        public String item, name;
+        public Double price, change;
+        public Double[] pct;
+    }
+
     public static final class EconomyHistory {
         public Economy now;
         public List<Economy> series;

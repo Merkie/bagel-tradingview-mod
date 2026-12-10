@@ -124,7 +124,15 @@ public final class MarketGameTest implements FabricClientGameTest {
             harness.pick("Top players", "Money in buy orders");
             harness.park();
             harness.shot("market-online-escrow");
-            harness.pick("Players online", "Market index");
+            harness.pick("Players online", "ETFs");
+            harness.settle();
+            require(asked("/v1/market/etfs?id=whale&window=24h"), "ETFs asks for the selected basket");
+            harness.park();
+            harness.shot("market-etf-index");
+            harness.pick("Index", "Compare (%)");
+            harness.park();
+            harness.shot("market-etf-compare");
+            harness.pick("ETFs", "Market index");
             harness.pick("Money in buy orders", "Top items");
 
             // The window selector.
