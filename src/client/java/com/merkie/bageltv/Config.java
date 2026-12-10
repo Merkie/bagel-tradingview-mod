@@ -41,6 +41,8 @@ public final class Config {
     public boolean itemLog;
     public String leadersMetric = "turnover";
     public String leadersMode = "value";
+    public String etf = "whale";
+    public String etfMode = "index";
 
     public static Config load() {
         if (Files.exists(PATH)) {
@@ -64,6 +66,8 @@ public final class Config {
         if (itemChart.equals("area")) itemChart = "line"; // a type that was removed
         if (leadersMetric == null) leadersMetric = "turnover";
         if (leadersMode == null) leadersMode = "value";
+        if (etf == null) etf = "whale";
+        if (etfMode == null) etfMode = "index";
         return this;
     }
 

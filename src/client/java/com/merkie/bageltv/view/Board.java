@@ -25,9 +25,9 @@ import java.util.function.Function;
  * series. The dashboard puts any of them in either of its chart slots, and the Economy view uses three.
  */
 public abstract class Board {
-    public static final String[] KINDS = {"index", "activity", "leaders", "players", "supply", "online", "escrow"};
-    public static final String[] NAMES = {"Market index", "Money traded", "Top items", "Top players", "Money supply",
-            "Players online", "Money in buy orders"};
+    public static final String[] KINDS = {"index", "activity", "etf", "leaders", "players", "supply", "online", "escrow"};
+    public static final String[] NAMES = {"Market index", "Money traded", "ETFs", "Top items", "Top players",
+            "Money supply", "Players online", "Money in buy orders"};
 
     public final Chart chart;
     /** Drawn first in the chart's header: the dashboard's chart picker. Null where the chart is fixed. */
@@ -48,6 +48,7 @@ public abstract class Board {
     public static Board create(String kind) {
         return switch (kind) {
             case "activity" -> new Activity();
+            case "etf" -> new Etf();
             case "leaders" -> new Leaders();
             case "players" -> new Players();
             case "supply", "online", "escrow" -> new Economy(kind);
@@ -210,6 +211,159 @@ public abstract class Board {
             chart.title = picker == null ? "Money traded, " + per(tf) : "";
             chart.render(ui, x, y, w, h);
             state(ui, query, x, y, w, h);
+        }
+    }
+
+    /** Curated BagelSMP baskets ("ETFs"): combined equal-weighted index or per-item % change comparison. */
+    static final class Etf extends Board {
+        private static final String[] IDS = {"whale", "amethyst", "farms", "building"};
+        private static final String[] LABELS = {"Whale ETF", "Amethyst ETF", "Farm ETF", "Building ETF"};
+        private static final String[] MODES = {"index", "compare"};
+        private static final String[] MODE_LABELS = {"Index", "Compare (%)"};
+        private final Object etfMenu = new Object(), modeMenu = new Object();
+        private final Set<String> hidden = new HashSet<>();
+        private Object built;
+        private String shape = "";
+        private Models.Etf data;
+
+        Etf() {
+            super("market:etf");
+            chart.legendLines = false;
+            chart.tagLines = false;
+            chart.canLog = false;
+            chart.onLineClick = line -> {
+                if (line.icon != null) openItem = line.icon;
+            };
+        }
+
+        @Override
+        protected int controls(Ui ui, int x, int y, int right) {
+            var config = BagelTV.config();
+            if (x + 65 > right) return x;
+            x += ui.dropdown(etfMenu, x, y, LABELS, Parts.index(IDS, config.etf), picked -> {
+                if (!IDS[picked].equals(config.etf)) hidden.clear();
+                config.etf = IDS[picked];
+                config.save();
+            });
+            if (x + 55 > right) return x;
+            x += ui.dropdown(modeMenu, x, y, MODE_LABELS, Parts.index(MODES, config.etfMode), picked -> {
+                config.etfMode = MODES[picked];
+                config.save();
+            });
+            if (data != null && data.change != null) {
+                String pct = Fmt.pct(data.change);
+                if (x + ui.width(pct) + 8 <= right) {
+                    x += 4 + ui.text(pct, x + 4, y + 3, Theme.change(data.change)) + 4;
+                }
+            }
+            return x;
+        }
+
+        @Override
+        protected void draw(Ui ui, int x, int y, int w, int h) {
+            var config = BagelTV.config();
+            String id = IDS[Parts.index(IDS, config.etf)];
+            String mode = MODES[Parts.index(MODES, config.etfMode)];
+            String window = Parts.window();
+            Api.Query<Models.Etf> query = Api.get("/v1/market/etfs?id=" + id + "&window=" + window, Models.Etf.class);
+            String next = id + ":" + window + ":" + mode + ":" + hidden;
+            if (query.data != null && (query.data != built || !next.equals(shape))) {
+                boolean fresh = data == null || !id.equals(data.id) || !window.equals(data.window)
+                        || !next.equals(shape);
+                built = query.data;
+                shape = next;
+                data = query.data;
+                build(query.data, mode);
+                if (fresh) chart.fit();
+            }
+            chart.title = picker == null ? LABELS[Parts.index(IDS, id)] : "";
+            int rows = w >= 480 ? 1 : 2;
+            int legendH = chart.maximized() || data == null || data.items == null || data.items.isEmpty() ? 0
+                    : rows * 11 + 3;
+            chart.render(ui, x, y, w, h - legendH);
+            state(ui, query, x, y, w, h - legendH);
+            if (legendH > 0) legend(ui, x, y + h - legendH + 2, w, rows, mode.equals("compare"));
+        }
+
+        private void build(Models.Etf etf, String mode) {
+            chart.lines.clear();
+            chart.refs.clear();
+            chart.stack = null;
+            chart.histogram = null;
+            int n = etf.buckets == null ? 0 : etf.buckets.length;
+            double[] t = new double[n];
+            for (int i = 0; i < n; i++) t[i] = etf.buckets[i];
+            chart.lineBucket = etf.tf == null ? 0 : MarketView.seconds(etf.tf);
+            if (mode.equals("compare")) {
+                chart.format = ValueFormat.CHANGE;
+                chart.refs.add(new Chart.Ref("Start", 0, Theme.FAINT));
+                List<Models.EtfItem> items = etf.items == null ? List.of() : etf.items;
+                for (Models.EtfItem one : items) {
+                    double[] v = new double[n];
+                    for (int i = 0; i < n; i++) {
+                        v[i] = one.pct != null && i < one.pct.length && one.pct[i] != null ? one.pct[i] : Double.NaN;
+                    }
+                    Line line = new Line(Models.compact(one.name), Items.color(one.item), t, v);
+                    line.icon = one.item;
+                    line.markers = false;
+                    line.visible = !hidden.contains(one.item);
+                    chart.lines.add(line);
+                }
+            } else {
+                chart.format = ValueFormat.INDEX;
+                double base = etf.base > 0 ? etf.base : 1000;
+                chart.refs.add(new Chart.Ref("Start", base, Theme.FAINT));
+                double[] v = new double[n];
+                for (int i = 0; i < n; i++) {
+                    v[i] = etf.index != null && i < etf.index.length && etf.index[i] != null ? etf.index[i] : Double.NaN;
+                }
+                int color = etf.change == null ? Theme.ACCENT : Theme.change(etf.change);
+                Line line = new Line(etf.name != null ? etf.name : "ETF", color, t, v);
+                line.area = true;
+                line.markers = false;
+                chart.lines.add(line);
+            }
+        }
+
+        private void legend(Ui ui, int x, int y, int w, int rows, boolean compare) {
+            List<Models.EtfItem> items = data.items == null ? List.of() : data.items;
+            if (items.isEmpty()) return;
+            int perRow = (items.size() + rows - 1) / rows;
+            int cell = w / perRow;
+            chart.highlight = -1;
+            for (int i = 0; i < items.size(); i++) {
+                Models.EtfItem one = items.get(i);
+                int cx = x + i % perRow * cell, cy = y + i / perRow * 11;
+                boolean off = compare && hidden.contains(one.item);
+                boolean over = ui.click(cx, cy, cell - 1, 11, () -> {
+                    if (compare) {
+                        if (!hidden.remove(one.item)) hidden.add(one.item);
+                    } else {
+                        openItem = one.item;
+                    }
+                });
+                if (over) {
+                    ui.fill(cx, cy, cell - 1, 11, Theme.HOVER);
+                    if (compare && !off) chart.highlight = i;
+                    ui.tip(one.name, "Price\t" + Fmt.moneyExact(one.price),
+                            one.change == null ? null : "Change (" + data.window + ")\t" + Fmt.pct(one.change));
+                }
+                int tx = cx + 2;
+                if (compare) {
+                    ui.fill(tx, cy + 1, 2, 8, off ? Theme.BORDER : Items.color(one.item));
+                    tx += 4;
+                }
+                ui.item(one.item, tx, cy + 1, 0.5F);
+                tx += 11;
+                String pct = one.change == null ? "" : Fmt.pct(one.change);
+                int pctW = pct.isEmpty() ? 0 : ui.width(pct) + 4;
+                boolean lit = !off && (!compare || chart.hoveredLine < 0 || chart.hoveredLine == i);
+                ui.text(ui.fit(Models.compact(one.name), Math.max(10, cx + cell - 3 - pctW - tx)), tx, cy + 1,
+                        off ? Theme.FAINT : lit ? Theme.TEXT : Theme.MUTED);
+                if (!pct.isEmpty()) {
+                    ui.textRight(pct, cx + cell - 3, cy + 1, off ? Theme.FAINT : Theme.change(one.change));
+                }
+            }
         }
     }
 
