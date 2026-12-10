@@ -175,6 +175,7 @@ public final class FakeApi implements ClientModInitializer {
         if (path.equals("/v1/status")) return status();
         if (path.equals("/v1/market/overview")) return dense ? denseOverview(query) : fixture("overview");
         if (path.equals("/v1/market/candles")) return dense ? denseMarketCandles(query) : fixture("market_candles");
+        if (path.equals("/v1/market/etfs")) return denseEtfs(query);
         if (path.equals("/v1/market/leaders")) return dense ? denseLeaders(query) : fixture("leaders");
         if (path.equals("/v1/orders/owners")) return owners(query, dense);
         if (path.equals("/v1/economy")) return dense ? denseEconomy() : fixture("economy");
@@ -201,6 +202,82 @@ public final class FakeApi implements ClientModInitializer {
             };
         }
         return null;
+    }
+
+    /** Synthetic ETF basket series for all four curated ETFs. */
+    private static JsonObject denseEtfs(Map<String, String> query) {
+        String id = query.getOrDefault("id", "whale");
+        String window = query.getOrDefault("window", "24h");
+        String tf = switch (window) {
+            case "1h", "6h" -> "5m";
+            case "24h" -> "15m";
+            case "7d" -> "1h";
+            default -> "4h";
+        };
+        long bucket = (long) seconds(tf);
+        int n = 60;
+        long end = now() / bucket * bucket;
+        long from = end - (n - 1) * bucket;
+        String name = switch (id) {
+            case "amethyst" -> "Amethyst ETF";
+            case "farms" -> "Farm ETF";
+            case "building" -> "Building ETF";
+            default -> "Whale ETF";
+        };
+        String[][] basket = switch (id) {
+            case "amethyst" -> new String[][] {{"netherite_pickaxe[named=amethyst_drill]", "Amethyst Drill"},
+                    {"elytra[named=amethyst_elytra]", "Amethyst Elytra"},
+                    {"potion[named=amethyst_shard_booster]", "Amethyst Shard Booster"},
+                    {"netherite_axe[named=amethyst_tree_chopper]", "Amethyst Tree Chopper"},
+                    {"netherite_shovel[named=amethyst_shovel]", "Amethyst Shovel"},
+                    {"netherite_axe[named=amethyst_sell_wand]", "Amethyst Sell Wand"}};
+            case "farms" -> new String[][] {{"hopper", "Hopper"}, {"iron_block", "Iron Block"},
+                    {"redstone_block", "Redstone Block"}, {"bone_block", "Bone Block"},
+                    {"gunpowder", "Gunpowder"}, {"sugar_cane", "Sugar Cane"}};
+            case "building" -> new String[][] {{"glass", "Glass"}, {"spruce_log", "Spruce Log"},
+                    {"cobblestone", "Cobblestone"}, {"oak_log", "Oak Log"},
+                    {"quartz_block", "Quartz Block"}, {"sand", "Sand"}};
+            default -> new String[][] {{"netherite_ingot", "Netherite Ingot"}, {"netherite_block", "Netherite Block"},
+                    {"ancient_debris", "Ancient Debris"}, {"gilded_blackstone", "Gilded Blackstone"},
+                    {"enchanted_golden_apple", "Enchanted Golden Apple"},
+                    {"elytra[named=amethyst_elytra]", "Amethyst Elytra"}};
+        };
+        Random random = new Random(id.hashCode() * 31L + window.hashCode());
+        JsonArray buckets = new JsonArray(), items = new JsonArray(), index = new JsonArray();
+        for (int b = 0; b < n; b++) buckets.add(from + b * bucket);
+        double[] logSum = new double[n];
+        for (int i = 0; i < basket.length; i++) {
+            double logP = 0, drift = 0.004 + (i % 3 - 0.5) * 0.003;
+            JsonArray pct = new JsonArray();
+            for (int b = 0; b < n; b++) {
+                if (b > 0) logP += drift + (random.nextDouble() - 0.48) * 0.03;
+                logSum[b] += logP;
+                pct.add(Math.round((Math.exp(logP) - 1) * 10000.0) / 10000.0);
+            }
+            JsonObject one = new JsonObject();
+            one.addProperty("item", basket[i][0]);
+            one.addProperty("name", basket[i][1]);
+            one.addProperty("price", (i + 1) * 150000.0);
+            one.addProperty("change", Math.round((Math.exp(logP) - 1) * 10000.0) / 10000.0);
+            one.add("pct", pct);
+            items.add(one);
+        }
+        double lastIdx = 1000;
+        for (int b = 0; b < n; b++) {
+            lastIdx = Math.round(1000.0 * Math.exp(logSum[b] / basket.length) * 100.0) / 100.0;
+            index.add(lastIdx);
+        }
+        JsonObject out = new JsonObject();
+        out.addProperty("id", id);
+        out.addProperty("name", name);
+        out.addProperty("window", window);
+        out.addProperty("tf", tf);
+        out.addProperty("base", 1000);
+        out.addProperty("change", Math.round((lastIdx / 1000.0 - 1) * 10000.0) / 10000.0);
+        out.add("buckets", buckets);
+        out.add("index", index);
+        out.add("items", items);
+        return out;
     }
 
     /** The items captured whole, by key; any other captured item has its row and nothing more. */

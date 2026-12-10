@@ -81,6 +81,28 @@ public interface ValueFormat {
         }
     };
 
+    /** A signed relative change (0.12 = +12%), for comparing items from the same baseline. */
+    ValueFormat CHANGE = new ValueFormat() {
+        @Override
+        public String format(double value) {
+            return Fmt.pct(value);
+        }
+
+        @Override
+        public String axis(double value, double step) {
+            double pct = value * 100;
+            if (Math.abs(pct) < 1e-6) return "0%";
+            int decimals = step <= 0 || Double.isNaN(step) ? 0
+                    : (int) Math.clamp(Math.ceil(-Math.log10(step * 100) - 1e-9), 0, 2);
+            return String.format(Locale.US, "%+." + decimals + "f%%", pct);
+        }
+
+        @Override
+        public double unit() {
+            return 0.01;
+        }
+    };
+
     /** A place in a ranking: #1 is the top. */
     ValueFormat RANK = value -> "#" + Math.round(value);
 
