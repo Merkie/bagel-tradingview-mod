@@ -55,6 +55,13 @@ public final class Chart implements Interactive {
         void draw(Ui ui, int x, int y, int w, int h);
     }
 
+    /** A dedicated bottom section drawn under the chart while it is maximized. */
+    public interface Footer {
+        int height(int w, int h);
+
+        void draw(Ui ui, int x, int y, int w, int h);
+    }
+
     private enum Mode { NONE, PAN, BOX, DRAW, SCALE, MOVE, RESHAPE }
 
     /** Height of the header strip, its bottom border included: 13 rows of strip that a button fills exactly. */
@@ -85,6 +92,10 @@ public final class Chart implements Interactive {
     public String key;
     /** Drawn under the header instead of the plot, or null for the chart itself. */
     public Body body;
+    /** Drawn under the chart when maximized, or null. */
+    public Footer maximizedFooter;
+    /** Shows a subtle spinner in the header while a refresh or timeframe switch is in flight. */
+    public boolean loading;
     /** The view's controls for the header, or null. */
     public Controls controls;
     /** Pixels the controls need. */
@@ -156,6 +167,8 @@ public final class Chart implements Interactive {
     private int legendIndex = -2;
     private Object legendFor;
     private int legendRefs;
+    private int legendTarget = -2;
+    private boolean legendWasLines;
     private final List<String> legendParts = new ArrayList<>();
     private final List<Integer> legendColors = new ArrayList<>();
     /** Whether a legend part is a label that sits close to the value after it. */
@@ -211,6 +224,11 @@ public final class Chart implements Interactive {
 
     public boolean maximized() {
         return maximized == this;
+    }
+
+    /** Maximizes this chart to fill the terminal's content area. */
+    public void maximize() {
+        maximized = this;
     }
 
     /** Puts any maximized chart back in its place, as when the view changes. */
@@ -274,7 +292,11 @@ public final class Chart implements Interactive {
             ui.box(x, y, w, h, Theme.BG, Theme.BORDER);
             ui.later(() -> {
                 ui.cover(ui.contentX - 5, ui.contentY - 3, ui.contentW + 10, ui.contentH + 8);
-                draw(ui, ui.contentX, ui.contentY, ui.contentW, ui.contentH);
+                int fh = maximizedFooter == null ? 0 : Math.clamp(maximizedFooter.height(ui.contentW, ui.contentH),
+                        0, Math.max(0, ui.contentH - 130));
+                int chartH = fh > 0 ? ui.contentH - fh - 4 : ui.contentH;
+                draw(ui, ui.contentX, ui.contentY, ui.contentW, chartH);
+                if (fh > 0) maximizedFooter.draw(ui, ui.contentX, ui.contentY + chartH + 4, ui.contentW, fh);
                 ui.uncover();
             });
             return;
@@ -376,19 +398,19 @@ public final class Chart implements Interactive {
         }
         drawTags(ui);
         boolean busy = mode == Mode.BOX || mode == Mode.MOVE || mode == Mode.RESHAPE;
-        if (over && !busy) crosshair(ui, snapX, mouseY, index >= 0 && primary != null
-                ? primary.t[index] : main.timeAt(mouseX));
+        if (over && !busy) {
+            double crossT = index >= 0 && primary != null ? primary.t[index] : main.timeAt(mouseX);
+            crosshair(ui, snapX, mouseY, crossT);
+            crosshairDot(crossT);
+        }
         legend(ui, primary, index);
         if (over && mode == Mode.NONE && index >= 0) {
-            // With many series, say which one the mouse is on.
+            // With many series, say what each visible series is at the crosshair.
             if (stack != null && stack.hovered >= 0) {
                 ui.tip(stack.names[stack.hovered], "Share\t" + Fmt.share(stack.share(stack.hovered, index)),
                         Fmt.dayClock((long) stack.t[index]));
-            } else if (hoveredLine >= 0 && lines.size() > 3) {
-                Line line = lines.get(hoveredLine);
-                int at = line.nearest(main.timeAt(mouseX));
-                ui.tip(line.name, (invert ? "Place" : "Value") + "\t" + (Double.isNaN(line.v[at]) ? "-"
-                        : format.format(line.v[at])), Fmt.dayClock((long) line.t[at]));
+            } else if (stack == null && candles == null && lines.size() > 1 && !legendLines) {
+                multiLineTip(ui, primary.t[index]);
             }
         }
         if (mode == Mode.BOX) {
@@ -616,7 +638,7 @@ public final class Chart implements Interactive {
         for (int i = lines.size() - 1; i >= 0; i--) {
             Line line = lines.get(i);
             if (!line.visible || i == target) continue;
-            line.draw(main, target >= 0 ? Theme.mix(Theme.BG, line.color, 0.32F) : line.color, false);
+            line.draw(main, target >= 0 ? Theme.mix(Theme.BG, line.color, 0.22F) : line.color, false);
         }
         if (candles != null) candles.draw(main, 0, false);
         if (target >= 0) lines.get(target).draw(main, lines.get(target).color, true);
@@ -626,7 +648,7 @@ public final class Chart implements Interactive {
         for (int i = 0; i < refs.size(); i++) {
             Ref ref = refs.get(i);
             int ry = main.iy(ref.value());
-            if (ry >= main.y && ry < main.y + main.h) main.dashedRow(ry, 3, 3, Theme.mix(Theme.BG, ref.color(), 0.75F));
+            if (ry >= main.y && ry < main.y + main.h) main.dashedRow(ry, 3, 3, Theme.mix(Theme.BG, ref.color(), 0.85F));
         }
     }
 
@@ -697,16 +719,17 @@ public final class Chart implements Interactive {
                 if (after && (next < 0 || iconY[i] > iconY[next])) next = i;
             }
             if (next < 0) break;
-            endIcon(ui, next);
+            endIcon(ui, next, false);
             drawn = iconY[next];
             drawnIndex = next;
         }
-        if (target >= 0 && target < lines.size()) endIcon(ui, target);
+        if (target >= 0 && target < lines.size()) endIcon(ui, target, true);
     }
 
-    private void endIcon(Ui ui, int index) {
+    private void endIcon(Ui ui, int index, boolean active) {
         if (iconX[index] == Integer.MIN_VALUE) return;
         Line line = lines.get(index);
+        if (active) ui.outline(iconX[index] - 1, iconY[index] - 1, 10, 10, line.color);
         if (line.head != null) ui.head(line.head, iconX[index], iconY[index], 8);
         else ui.item(line.icon, iconX[index], iconY[index], 0.5F);
         if (index == 0) ui.mark("endicon:first", iconX[index] + 4, iconY[index] + 4);
@@ -756,11 +779,13 @@ public final class Chart implements Interactive {
             Ref ref = refs.get(i);
             tag(ref.value(), ref.color(), false, ref.label() + " " + format.axis(ref.value(), step(step, ref.value())));
         }
-        if (tagLines && stack == null) {
+        if (stack == null) {
             int target = hoveredLine >= 0 ? hoveredLine : highlight;
             for (int i = 0; i < lines.size(); i++) {
                 Line line = lines.get(i);
-                if (!line.visible || line.size() == 0 || target >= 0 && target != i) continue;
+                if (!line.visible || line.size() == 0) continue;
+                if (!tagLines && i != target) continue;
+                if (tagLines && target >= 0 && target != i) continue;
                 double last = lastValue(line);
                 if (!Double.isNaN(last)) tag(last, line.color, true, format.axis(last, step(step, last)));
             }
@@ -855,6 +880,58 @@ public final class Chart implements Interactive {
         }
     }
 
+    /** Marks where the crosshair meets the active or single line. */
+    private void crosshairDot(double time) {
+        if (candles != null || stack != null || lines.isEmpty()) return;
+        int target = hoveredLine >= 0 ? hoveredLine : highlight;
+        int idx = target >= 0 && target < lines.size() && lines.get(target).visible ? target
+                : lines.size() == 1 && lines.getFirst().visible ? 0 : -1;
+        if (idx < 0) return;
+        Line line = lines.get(idx);
+        if (line.size() == 0) return;
+        int near = line.nearest(time);
+        if (Double.isNaN(line.v[near])) return;
+        if (Math.abs(line.t[near] - time) > Math.max(bucket(), 1) * 1.5 && lines.size() > 1) return;
+        int px = main.ix(line.t[near]), py = main.iy(line.v[near]);
+        if (px >= main.x && px < main.x + main.w && py >= main.y && py < main.y + main.h) {
+            main.dot(px, py, 5, line.color);
+            main.dot(px, py, 3, Theme.TEXT);
+        }
+    }
+
+    /** Multi-series scoreboard tooltip at the crosshair time, sorted by value, with the hovered line marked. */
+    private void multiLineTip(Ui ui, double time) {
+        List<int[]> order = new ArrayList<>();
+        double[] values = new double[lines.size()];
+        for (int i = 0; i < lines.size(); i++) {
+            Line line = lines.get(i);
+            if (!line.visible || line.size() == 0) continue;
+            int at = line.nearest(time);
+            double v = line.v[at];
+            values[i] = v;
+            order.add(new int[] {i});
+        }
+        if (order.isEmpty()) return;
+        order.sort((a, b) -> {
+            double va = values[a[0]], vb = values[b[0]];
+            if (Double.isNaN(va) && Double.isNaN(vb)) return 0;
+            if (Double.isNaN(va)) return 1;
+            if (Double.isNaN(vb)) return -1;
+            return invert ? Double.compare(va, vb) : Double.compare(vb, va);
+        });
+        List<String> tip = new ArrayList<>();
+        tip.add(bucket() >= 86400 ? Fmt.dayYear((long) time) : Fmt.dayClock((long) time));
+        int shown = Math.min(order.size(), 10);
+        for (int k = 0; k < shown; k++) {
+            int i = order.get(k)[0];
+            Line line = lines.get(i);
+            double v = values[i];
+            String prefix = i == hoveredLine ? "> " : "";
+            tip.add(prefix + line.name + "\t" + (Double.isNaN(v) ? "-" : format.format(v)));
+        }
+        ui.tip(tip);
+    }
+
     /**
      * The read-out along the top of the plot: the candle or the points under the crosshair, or the latest, and
      * what each marked level is.
@@ -862,11 +939,15 @@ public final class Chart implements Interactive {
     private void legend(Ui ui, Series primary, int index) {
         if (primary == null) return;
         int at = index >= 0 ? index : primary.size() - 1;
+        int target = hoveredLine >= 0 ? hoveredLine : highlight;
         Object version = primary.t;
-        if (at != legendIndex || version != legendFor || legendRefs != refs.hashCode()) {
+        if (at != legendIndex || version != legendFor || legendRefs != refs.hashCode()
+                || target != legendTarget || legendLines != legendWasLines) {
             legendIndex = at;
             legendFor = version;
             legendRefs = refs.hashCode();
+            legendTarget = target;
+            legendWasLines = legendLines;
             legendParts.clear();
             legendColors.clear();
             legendLabels.clear();
@@ -890,15 +971,24 @@ public final class Chart implements Interactive {
                     if (candles.o[at] != 0) part(Fmt.pct(candles.c[at] / candles.o[at] - 1), tone);
                 }
             }
-            if (legendLines && stack == null) {
+            if (stack == null) {
                 double time = primary.t[at];
-                for (int i = 0; i < lines.size(); i++) {
-                    Line line = lines.get(i);
-                    if (!line.visible || line.size() == 0) continue;
+                if (legendLines) {
+                    for (int i = 0; i < lines.size(); i++) {
+                        Line line = lines.get(i);
+                        if (!line.visible || line.size() == 0) continue;
+                        int near = line.nearest(time);
+                        double value = Math.abs(line.t[near] - time) <= Math.max(bucket(), 1) * 1.01 || line == primary
+                                ? line.v[near] : Double.NaN;
+                        label(line.name, Theme.mix(Theme.BG, line.color, 0.85F));
+                        part(Double.isNaN(value) ? "-" : format.axis(value, step(step, value)), line.color);
+                    }
+                } else if (target >= 0 && target < lines.size() && lines.get(target).visible
+                        && lines.get(target).size() > 0) {
+                    Line line = lines.get(target);
                     int near = line.nearest(time);
-                    double value = Math.abs(line.t[near] - time) <= Math.max(bucket(), 1) * 1.01 || line == primary
-                            ? line.v[near] : Double.NaN;
-                    label(line.name, Theme.mix(Theme.BG, line.color, 0.8F));
+                    double value = line.v[near];
+                    label(line.name, Theme.mix(Theme.BG, line.color, 0.85F));
                     part(Double.isNaN(value) ? "-" : format.axis(value, step(step, value)), line.color);
                 }
             }
@@ -956,6 +1046,8 @@ public final class Chart implements Interactive {
         int bx = x + w - 1 - count * 13;
         int left = x + 1, room = bx - 3 - left;
         ui.vline(bx - 1, by, 13, Theme.BORDER);
+        if (loading && room > 20) ui.spinner(bx - 12, by + 3);
+        int controlsRight = loading ? bx - 16 : bx - 3;
         // The title leads if it fits beside the controls; otherwise it starts the legend.
         int titleW = title.isEmpty() ? 0 : Math.max(ui.width(title) + 10, titleSlot);
         titleInLegend = titleW + controlsWidth > room;
@@ -963,7 +1055,7 @@ public final class Chart implements Interactive {
             ui.text(title, left + 4, by + 3, Theme.TEXT);
             left += titleW;
         }
-        if (controls != null && controlsWidth <= room) controls.draw(ui, left, by, bx - 3);
+        if (controls != null && controlsWidth <= room) controls.draw(ui, left, by, controlsRight);
 
         bx = toolButton(ui, Tool.CURSOR, bx, by, true);
         bx = toolButton(ui, Tool.ZOOM, bx, by, true);

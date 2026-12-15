@@ -237,10 +237,11 @@ public final class FakeApi implements ClientModInitializer {
             case "building" -> new String[][] {{"glass", "Glass"}, {"spruce_log", "Spruce Log"},
                     {"cobblestone", "Cobblestone"}, {"oak_log", "Oak Log"},
                     {"quartz_block", "Quartz Block"}, {"sand", "Sand"}};
-            default -> new String[][] {{"netherite_ingot", "Netherite Ingot"}, {"netherite_block", "Netherite Block"},
-                    {"ancient_debris", "Ancient Debris"}, {"gilded_blackstone", "Gilded Blackstone"},
+            default -> new String[][] {{"elytra", "Elytra"}, {"dragon_head", "Dragon Head"},
+                    {"netherite_block", "Netherite Block"}, {"piglin_head", "Piglin Head"},
+                    {"heavy_core", "Heavy Core"}, {"netherite_ingot", "Netherite Ingot"},
                     {"enchanted_golden_apple", "Enchanted Golden Apple"},
-                    {"elytra[named=amethyst_elytra]", "Amethyst Elytra"}};
+                    {"gilded_blackstone", "Gilded Blackstone"}};
         };
         Random random = new Random(id.hashCode() * 31L + window.hashCode());
         JsonArray buckets = new JsonArray(), items = new JsonArray(), index = new JsonArray();
