@@ -28,6 +28,7 @@ public final class PlayerView extends View {
     private final Table<Models.Fill> payouts = new Table<>(Theme.ROW);
     private boolean showPayouts;
     private Object builtFor;
+    private Models.Player lastPlayer;
     private int range = 3;
     private double newest;
     private final Splitter sideSplit = new Splitter(true, size -> BagelTV.config().playerSide = size);
@@ -81,6 +82,20 @@ public final class PlayerView extends View {
                 Theme.TEXT));
         trades.col("With", 76, (ui, row, x, y, w, h) -> Parts.player(ui, sold(row) ? row.buyer : row.seller,
                 x + 6, Ui.textY(y, h), w - 10)).left().drop(1);
+
+        chart.maximizedFooter = new Chart.Footer() {
+            @Override
+            public int height(int w, int h) {
+                if (lastPlayer == null || h < 320) return 0;
+                if (h < 520) return 64;
+                return Math.clamp(h * 24 / 100, 96, 148);
+            }
+
+            @Override
+            public void draw(Ui ui, int x, int y, int w, int h) {
+                if (lastPlayer != null) maximizedSummary(ui, lastPlayer, x, y, w, h);
+            }
+        };
     }
 
     /** Whether two names are one player's: case aside, and with or without a Bedrock name's leading dot. */
@@ -118,6 +133,7 @@ public final class PlayerView extends View {
         }
 
         var config = BagelTV.config();
+        lastPlayer = player;
         int sideMax = w - 240 - Parts.GAP;
         int rightW = Math.clamp(config.playerSide > 0 ? config.playerSide : w * 40 / 100, 180, Math.max(180, sideMax));
         int leftW = w - rightW - Parts.GAP;
@@ -128,7 +144,17 @@ public final class PlayerView extends View {
                 14 + 13 + Theme.ROW, Math.max(14 + 13 + Theme.ROW, lowerMax));
         int chartH = y + h - bodyTop - ordersH - Parts.GAP;
         chart(ui, player, x, bodyTop, leftW, chartH);
-        int oy = bodyTop + chartH + Parts.GAP;
+        if (!chart.maximized()) {
+            ordersCard(ui, player, x, bodyTop + chartH + Parts.GAP, leftW, ordersH);
+            int rx = x + leftW + Parts.GAP;
+            int statsH = stats(ui, player, rx, top, rightW);
+            auction(ui, player, rx, top + statsH + Parts.GAP, rightW, y + h - top - statsH - Parts.GAP);
+            lowerSplit.render(ui, x, bodyTop + chartH, leftW, Parts.GAP, ordersH, 14 + 13 + Theme.ROW, lowerMax);
+            sideSplit.render(ui, x + leftW, top, Parts.GAP, y + h - top, rightW, 180, sideMax);
+        }
+    }
+
+    private void ordersCard(Ui ui, Models.Player player, int x, int oy, int leftW, int ordersH) {
         int otop = Parts.card(ui, x, oy, leftW, ordersH, "");
         int tx = x + 1;
         String[] tabs = {"Open buy orders", "Order payouts"};
@@ -159,14 +185,51 @@ public final class PlayerView extends View {
             orders.render(ui, x, otop - 1, leftW, oy + ordersH - otop + 1, open, null, true, null,
                     row -> ui.nav.item(row.target()), OrdersView::tip);
         }
+    }
 
-        int rx = x + leftW + Parts.GAP;
-        int statsH = stats(ui, player, rx, top, rightW);
-        auction(ui, player, rx, top + statsH + Parts.GAP, rightW, y + h - top - statsH - Parts.GAP);
-        if (!chart.maximized()) {
-            lowerSplit.render(ui, x, bodyTop + chartH, leftW, Parts.GAP, ordersH, 14 + 13 + Theme.ROW, lowerMax);
-            sideSplit.render(ui, x + leftW, top, Parts.GAP, y + h - top, rightW, 180, sideMax);
+    /** Dedicated bottom strip while the player balance chart is maximized: snapshot, orders/payouts, recent trades. */
+    private void maximizedSummary(Ui ui, Models.Player player, int x, int y, int w, int h) {
+        int infoW = Math.clamp(w * 26 / 100, 165, 240);
+        int restW = w - infoW - Parts.GAP;
+        int ordW = (restW - Parts.GAP) * 52 / 100;
+        int trdW = restW - ordW - Parts.GAP;
+
+        String shown = player.name != null ? player.name : name;
+        int top = Parts.card(ui, x, y, infoW, h, shown);
+        ui.head(shown, x + 5, top + 3, 16);
+        int tx = x + 26;
+        boolean online = player.online || inTabList(shown);
+        ui.text(Fmt.money(player.trueBalance), tx, top + 4, Theme.TEXT);
+        ui.textRight(online ? "Online" : "Offline", x + infoW - 5, top + 4, online ? Theme.UP : Theme.FAINT);
+        Double perDay = player.net == null ? null : player.net.perDay;
+        if (perDay != null) {
+            ui.text((perDay > 0 ? "+" : "") + Fmt.money(perDay) + "/d", tx, top + 14, Theme.change(perDay));
         }
+        int ry = top + 26;
+        String[][] pairs = {
+                {"Balance", Fmt.money(player.balance)},
+                {"In orders", Fmt.money(player.escrow)},
+                {"Open orders", player.openOrders == null ? null : Fmt.count(player.openOrders)},
+                {"Team", player.team != null && !player.team.isEmpty() ? player.team : null}
+        };
+        int[] colors = {Theme.TEXT, Theme.WARN, Theme.MUTED, Theme.ACCENT};
+        for (int i = 0; i < pairs.length && ry + 9 <= y + h - 2; i++) {
+            if (pairs[i][1] == null) continue;
+            ui.text(pairs[i][0], x + 5, ry, Theme.FAINT);
+            ui.textRight(pairs[i][1], x + infoW - 5, ry, colors[i]);
+            ry += 11;
+        }
+
+        ordersCard(ui, player, x + infoW + Parts.GAP, y, ordW, h);
+
+        int trdX = x + infoW + Parts.GAP + ordW + Parts.GAP;
+        int ttop = Parts.card(ui, trdX, y, trdW, h, "Recent AH trades (7d)");
+        List<Trade> recent = player.auction == null || player.auction.recent == null ? List.of() : player.auction.recent;
+        trades.render(ui, trdX, ttop - 1, trdW, y + h - ttop + 1, recent, null, true, null,
+                row -> ui.nav.item(row.item), trade -> List.of(
+                        (sold(trade) ? "Sold " : "Bought ") + Fmt.countExact(trade.qty) + " " + trade.name,
+                        "Total\t" + Fmt.moneyExact(trade.price), "Each\t" + Fmt.moneyExact(trade.price / trade.qty),
+                        "When\t" + Fmt.dayClock(trade.t)));
     }
 
     private void header(Ui ui, Models.Player player, int x, int y, int w) {
@@ -282,6 +345,7 @@ public final class PlayerView extends View {
         newest = t.length == 0 ? System.currentTimeMillis() / 1000.0 : t[t.length - 1];
         Line balance = new Line("Balance", Theme.ACCENT, t, v);
         balance.area = true;
+        balance.thick = true;
         // True balance where we know what was locked in orders at the time.
         List<Models.EscrowPoint> escrow = player.escrowHistory == null ? List.of() : player.escrowHistory;
         if (!escrow.isEmpty() && t.length > 0) {

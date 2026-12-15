@@ -13,6 +13,8 @@ public final class Line extends Series {
     public boolean markers = true;
     /** Marks every point, however many: each is one event, such as a sale. */
     public boolean dots;
+    /** Draws the line two pixels thick even when not emphasized, for single-series charts. */
+    public boolean thick;
     /** An item key whose icon marks the line's end, or null. */
     public String icon;
     /** A player whose head marks the line's end, or null. */
@@ -62,7 +64,7 @@ public final class Line extends Series {
         if (n == 0) return;
         int first = Math.max(0, lowerBound(canvas.t0) - 1);
         int last = Math.min(n - 1, lowerBound(canvas.t1) + 1);
-        int thickness = emphasized ? 2 : 1;
+        int thickness = emphasized || thick ? 2 : 1;
         if (area) fill(canvas, first, last, color);
 
         boolean pen = false, alone = true;
