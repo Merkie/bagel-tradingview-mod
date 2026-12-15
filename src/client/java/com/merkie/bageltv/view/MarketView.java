@@ -196,8 +196,10 @@ public final class MarketView extends View {
         String kind = slot == 0 ? config.marketLeft : config.marketRight;
         if (Parts.index(Board.KINDS, kind) == 0) kind = "index";
         if (boards[slot] == null || !kind.equals(kinds[slot])) {
+            boolean wasMaximized = boards[slot] != null && boards[slot].chart.maximized();
             kinds[slot] = kind;
             Board board = Board.create(kind);
+            if (wasMaximized) board.chart.maximize();
             board.picker = (draw, px, py, right) -> px + draw.dropdown(pickers[slot], px, py, Board.NAMES,
                     Parts.index(Board.KINDS, kinds[slot]), picked -> {
                         if (slot == 0) config.marketLeft = Board.KINDS[picked];

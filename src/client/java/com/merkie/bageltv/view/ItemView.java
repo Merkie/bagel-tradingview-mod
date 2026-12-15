@@ -41,6 +41,8 @@ public final class ItemView extends View {
     private boolean showListings;
     private boolean logSeen;
     private boolean salesOnly;
+    private ItemRow lastItem;
+    private Api.Query<Models.Book> lastBook;
     private final Splitter sideSplit = new Splitter(true, size -> BagelTV.config().itemSide = size);
     private final Splitter lowerSplit = new Splitter(false, size -> BagelTV.config().itemLower = size);
     /** The candle size: picked from the item's own history until the player picks one. */
@@ -90,6 +92,20 @@ public final class ItemView extends View {
         orders.col("Value", 50, (ui, row, x, y, w, h) -> Table.right(ui, Fmt.money(row.value != null ? row.value
                 : row.price != null && row.remaining != null ? row.price * row.remaining : null), x, y, w, h,
                 Theme.MUTED)).drop(1);
+
+        chart.maximizedFooter = new Chart.Footer() {
+            @Override
+            public int height(int w, int h) {
+                if (h < 320) return 0;
+                if (h < 520) return 56;
+                return Math.clamp(h * 22 / 100, 96, 144);
+            }
+
+            @Override
+            public void draw(Ui ui, int x, int y, int w, int h) {
+                maximizedSummary(ui, x, y, w, h);
+            }
+        };
     }
 
     /** A listing's price, marked when the game menu rounded it down. */
@@ -151,20 +167,68 @@ public final class ItemView extends View {
         int left = w - side - Parts.GAP;
         int chartH = bodyH - lower - Parts.GAP;
 
-        chart(ui, item.data, x, top, left, chartH);
+        lastItem = item.data;
         Api.Query<Models.Book> book = Api.get("/v1/items/" + Api.encode(key) + "/book", Models.Book.class);
-        int tapeW = (left - Parts.GAP) * 56 / 100;
-        tape(ui, x, top + chartH + Parts.GAP, tapeW, lower);
-        openOrders(ui, book, x + tapeW + Parts.GAP, top + chartH + Parts.GAP, left - tapeW - Parts.GAP, lower);
-
-        int sx = x + left + Parts.GAP;
-        int statsH = 14 + STAT_ROWS.length * 10 + 13;
-        stats(ui, item, sx, top, side, statsH);
-        book(ui, book, sx, top + statsH + Parts.GAP, side, bodyH - statsH - Parts.GAP);
+        lastBook = book;
+        chart(ui, item.data, x, top, left, chartH);
         if (!chart.maximized()) {
+            int tapeW = (left - Parts.GAP) * 56 / 100;
+            tape(ui, x, top + chartH + Parts.GAP, tapeW, lower);
+            openOrders(ui, book, x + tapeW + Parts.GAP, top + chartH + Parts.GAP, left - tapeW - Parts.GAP, lower);
+
+            int sx = x + left + Parts.GAP;
+            int statsH = 14 + STAT_ROWS.length * 10 + 13;
+            stats(ui, item, sx, top, side, statsH);
+            book(ui, book, sx, top + statsH + Parts.GAP, side, bodyH - statsH - Parts.GAP);
             lowerSplit.render(ui, x, top + chartH, left, Parts.GAP, lower, 40, lowerMax);
             sideSplit.render(ui, x + left, top, Parts.GAP, bodyH, side, 150, sideMax);
         }
+    }
+
+    /** Dedicated bottom strip shown while the item chart is maximized: snapshot, recent sales, orders/listings. */
+    private void maximizedSummary(Ui ui, int x, int y, int w, int h) {
+        int infoW = Math.clamp(w * 28 / 100, 170, 260);
+        int restW = w - infoW - Parts.GAP;
+        int tapeW = (restW - Parts.GAP) * 54 / 100;
+        int ordersW = restW - tapeW - Parts.GAP;
+
+        // Left: compact item snapshot.
+        ItemRow row = lastItem;
+        var stack = com.merkie.bageltv.ui.Items.stack(key);
+        String name = row != null ? row.label() : stack.isEmpty() ? key : stack.getHoverName().getString();
+        int top = Parts.card(ui, x, y, infoW, h, name);
+        ui.item(key, x + 5, top + 3);
+        int tx = x + 25;
+        if (row != null) {
+            String price = Fmt.money(row.last);
+            ui.text(price, tx, top + 4, Theme.TEXT);
+            if (row.change != null) {
+                ui.textRight(Fmt.pct(row.change), x + infoW - 5, top + 4, Theme.change(row.change));
+            }
+            String sub = "VWAP " + Fmt.money(row.vwap);
+            ui.text(ui.fit(sub, infoW - 30), tx, top + 14, Theme.MUTED);
+            int ry = top + 26;
+            String[][] pairs = {
+                    {"AH price", Fmt.money(row.bestAsk)},
+                    {"Orders paid", row.orderVwap == null ? null : Fmt.money(row.orderVwap)},
+                    {"Top order", row.bestBid == null ? null : Fmt.money(row.bestBid)},
+                    {"Worth (/sell)", Fmt.money(row.worth)},
+                    {"Listed", row.askListings == null || row.askListings == 0 ? null
+                            : Fmt.count(row.askListings) + " / " + Fmt.count(row.askUnits)}
+            };
+            int[] colors = {Theme.ACCENT, Theme.ORDERS, Theme.MUTED, Theme.WARN, Theme.TEXT};
+            for (int i = 0; i < pairs.length && ry + 9 <= y + h - 2; i++) {
+                if (pairs[i][1] == null) continue;
+                ui.text(pairs[i][0], x + 5, ry, Theme.FAINT);
+                ui.textRight(pairs[i][1], x + infoW - 5, ry, colors[i]);
+                ry += 11;
+            }
+        }
+
+        // Middle: recent sales tape.
+        tape(ui, x + infoW + Parts.GAP, y, tapeW, h);
+        // Right: buy orders / listings.
+        if (lastBook != null) openOrders(ui, lastBook, x + infoW + Parts.GAP + tapeW + Parts.GAP, y, ordersW, h);
     }
 
     private void header(Ui ui, ItemRow row, int x, int y, int w) {
@@ -540,6 +604,7 @@ public final class ItemView extends View {
             if (anyEmpty) chart.candles.empty = empty;
         } else {
             Line price = new Line("Price", color, t, c);
+            price.thick = true;
             chart.lines.add(price);
         }
         if (vwap) chart.lines.add(new Line("VWAP", Theme.WARN, t, average));
